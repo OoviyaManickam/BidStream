@@ -1,0 +1,37 @@
+syntax = "proto3";
+
+option java_package = "com.bidstream.grpc";
+option java_outer_classname = "BudgetServiceProto";
+option java_multiple_files = true;
+
+package bidstream;
+
+service BudgetService {
+    rpc CheckEligibility(BudgetEligibilityRequest) returns (BudgetEligibilityResponse);
+    rpc DeductBudget(DeductBudgetRequest) returns (DeductBudgetResponse);
+}
+
+message BudgetEligibilityRequest {
+    string campaign_id = 1;
+}
+
+message BudgetEligibilityResponse {
+    string campaign_id = 1;
+    bool eligible = 2;
+    double remaining_budget = 3;
+    string status = 4;
+    string message = 5;
+}
+
+message DeductBudgetRequest {
+    string campaign_id = 1;
+    double amount = 2;
+}
+
+message DeductBudgetResponse {
+    string campaign_id = 1;
+    bool eligible = 2;
+    double remaining_budget = 3;
+    string status = 4;
+    string message = 5;
+}

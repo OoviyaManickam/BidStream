@@ -67,7 +67,17 @@ Built on Spring Cloud Gateway (reactive/WebFlux). Contains no business logic —
 The bid request client is a publisher waiting for an auction result to decide whether to show an ad. The result must arrive before the ad slot time window closes. Asynchronous messaging would require the caller to poll or subscribe — adding latency and complexity without benefit.
 
 ### Why synchronous + circuit breaker for Auction → Budget?
-The auction algorithm must know budget eligibility before selecting a winner. This is a read that affects the decision — it cannot be deferred. The circuit breaker is the fault-tolerance mechanism: when Budget Pacing is down, the circuit opens, the fallback returns `eligible=false`, and the auction returns `NO_BID` without hanging or throwing an unhandled exception.
+The auction algorithm must know budget eligibility before selecting a winner. This is a read that affects the decision — it cannot be deferred.
+
+**gRPC is used here instead of REST** because this is a high-frequency internal call (every auction triggers at least one eligibility check). Protobuf serialization is smaller and faster than JSON; HTTP/2 multiplexing allows concurrent RPCs over a single connection. The contract is enforced at compile time via `budget_service.proto`, which both services share.
+
+The circuit breaker wraps the gRPC blocking stub (`BudgetServiceGrpc.BudgetServiceBlockingStub`) exactly as it wrapped RestTemplate before — `StatusRuntimeException` is registered as a recordable exception so the breaker counts gRPC failures correctly.
+
+The `.proto` file defines two RPCs:
+- `CheckEligibility(BudgetEligibilityRequest) → BudgetEligibilityResponse`
+- `DeductBudget(DeductBudgetRequest) → DeductBudgetResponse`
+
+Budget Pacing Service runs its HTTP REST server on port **8003** and its gRPC server on port **9090**. The REST endpoints remain for external/gateway access; gRPC is exclusively for the internal Auction→Budget path.
 
 ### Why Kafka for Auction → Impression?
 Impression logging is not on the critical path. The auction result can be returned immediately; the impression record can be written seconds later. Kafka gives:
@@ -103,6 +113,26 @@ Impression logging is not on the critical path. The auction result can be return
 **Decision:** Add Resilience4j only to Auction Service's call to Budget Pacing Service.
 
 **Rationale:** This is the only call that is both on the critical path AND where a degraded fallback (return NO_BID) makes business sense. For Bid Request→Auction, there is no graceful fallback — either the auction runs or the request fails. Adding circuit breakers everywhere would add complexity without matching benefit.
+
+---
+
+## ADR-4: gRPC for Internal Auction → Budget Communication
+
+**Context:** Auction Service calls Budget Pacing Service synchronously on every auction (eligibility check + budget deduction). Originally REST; replaced with gRPC.
+
+**Decision:** Use gRPC with Protobuf serialization over HTTP/2 for Auction→Budget calls. External callers continue to use REST via the API Gateway.
+
+**Rationale:**
+- Protobuf payloads are ~5× smaller than equivalent JSON — reduces per-auction overhead
+- HTTP/2 multiplexing allows concurrent RPCs on a single TCP connection
+- Strongly-typed proto contract enforced at compile time — schema drift caught before runtime
+- Circuit breaker integration unchanged — Resilience4j wraps the blocking stub call
+
+**Contract file:** `src/main/proto/budget_service.proto` (identical copy in both services)
+
+**Ports:** REST HTTP on **8003** (external/gateway), gRPC on **9090** (internal only)
+
+**Trade-off:** Adds proto compilation step (`protobuf-maven-plugin` + `os-maven-plugin`). IDE language server cannot resolve generated classes — `mvn compile` must run first to generate stubs into `target/generated-sources/`.
 
 ---
 

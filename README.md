@@ -34,11 +34,11 @@ graph TB
     end
 
     subgraph "Auction Service :8002 — 3 replicas"
-        AS["Spring Boot REST\nResilienc4j Circuit Breaker\nKafka Producer\nOwns: auction_db"]
+        AS["Spring Boot REST\nResilienc4j Circuit Breaker\nKafka Producer\ngRPC Client\nOwns: auction_db"]
     end
 
-    subgraph "Budget Pacing Service :8003 — 2 replicas"
-        BPS["Spring Boot REST\nRedis Cache\nOwns: budget_db"]
+    subgraph "Budget Pacing Service :8003 HTTP · :9090 gRPC — 2 replicas"
+        BPS["Spring Boot REST + gRPC Server\nRedis Cache\nOwns: budget_db"]
     end
 
     subgraph "Impression Service :8004 — 2 replicas"
@@ -46,7 +46,7 @@ graph TB
     end
 
     BRS -->|"REST POST /api/auctions\nSynchronous — caller needs immediate result"| AS
-    AS -->|"REST GET /eligibility\nSynchronous + Circuit Breaker\nneeds answer before auction decision"| BPS
+    AS -->|"gRPC CheckEligibility + DeductBudget\nSynchronous + Circuit Breaker\nProtobuf over HTTP/2 — faster than REST"| BPS
     AS -->|"Kafka bidstream.impression-won\nAsynchronous — fire and forget\ndoes not block auction response"| K
 
     K -->|"consume async"| IS
@@ -78,7 +78,7 @@ graph TB
 | From → To | Style | Sync/Async | Why | On Failure |
 |-----------|-------|-----------|-----|------------|
 | Bid Request → Auction | REST POST | **Synchronous** | Client is waiting for the auction result — the response cannot be returned until the auction completes | Auction returns error; bid request stays PENDING |
-| Auction → Budget Pacing | REST GET | **Synchronous + Circuit Breaker** | Auction must know budget eligibility *before* selecting a winner — a delayed answer would produce a wrong result | Circuit breaker opens; fallback returns `eligible=false, DEGRADED`; auction returns NO_BID |
+| Auction → Budget Pacing | **gRPC** (Protobuf/HTTP2) | **Synchronous + Circuit Breaker** | Auction must know budget eligibility *before* selecting a winner. gRPC replaces REST here for lower latency and binary serialization on this high-frequency internal call | Circuit breaker opens; fallback returns `eligible=false, DEGRADED`; auction returns NO_BID |
 | Auction → Impression (via Kafka) | Kafka Event | **Asynchronous** | Logging a won impression does not need to delay the auction response; services stay decoupled and independently scalable | Impression event stays in Kafka; consumer retries; no impact on auction response |
 
 ---
@@ -90,7 +90,8 @@ graph TB
 | **API Gateway** | Spring Cloud Gateway | Single entry point; routes by path prefix; hides internal topology |
 | **Message Queue** | Apache Kafka (`bidstream.impression-won`) | Decouples Auction Service from Impression Service; enables async, durable event delivery |
 | **Circuit Breaker** | Resilience4j (in Auction Service) | Protects auction from Budget Service outage; trips after 5/10 failures, recovers after 30s |
-| **Service Registry** | Kubernetes DNS | Services discovered by name (`budget-pacing-service:8003`) — no IPs hardcoded |
+| **Service Registry** | Kubernetes DNS | Services discovered by name (`budget-pacing-service:9090`) — no IPs hardcoded |
+| **gRPC** | Protobuf + HTTP/2 (net.devh starter) | Low-latency binary RPC for Auction→Budget internal calls; replaces REST on this hot path |
 
 ---
 
@@ -233,10 +234,10 @@ open http://localhost:8004/swagger-ui.html
 
 ## Architecture Decisions
 
-### ADR-1: Synchronous REST for Auction → Budget
-**Decision:** Use synchronous REST for the Auction Service to call Budget Pacing Service.  
-**Rationale:** The Auction Service must know budget eligibility *before* committing to a winner. Asynchronous messaging would require the auction to wait for a reply, eliminating the decoupling benefit. REST gives a direct, immediate answer.  
-**Trade-off:** Tight coupling; mitigated by the circuit breaker which breaks the dependency during outages.
+### ADR-1: gRPC for Auction → Budget (replaces REST)
+**Decision:** Use gRPC (Protobuf over HTTP/2) for the Auction Service to call Budget Pacing Service.  
+**Rationale:** This is a high-frequency, latency-sensitive internal call — every auction checks eligibility before selecting a winner. gRPC gives binary serialization (smaller payload than JSON), HTTP/2 multiplexing, and strongly-typed contracts via `.proto`. The circuit breaker wraps the gRPC stub exactly as it did REST.  
+**Trade-off:** Requires proto compilation at build time (`protobuf-maven-plugin`). External callers (via API Gateway) still use REST — gRPC is only on the internal Auction→Budget path.
 
 ### ADR-2: Kafka for Auction → Impression Logging
 **Decision:** Use Kafka for impression logging after a won auction.  
