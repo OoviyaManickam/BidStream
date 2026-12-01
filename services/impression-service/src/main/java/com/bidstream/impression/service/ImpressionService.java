@@ -17,23 +17,11 @@ public class ImpressionService {
     private final ImpressionRepository impressionRepository;
 
     public void processEvent(ImpressionWonEvent event) {
-        // Idempotency guard: skip duplicate events by auctionId
-        if (impressionRepository.existsByAuctionId(event.getAuctionId())) {
-            log.warn("Duplicate impression event ignored for auctionId: {}", event.getAuctionId());
-            return;
-        }
-
-        Impression impression = Impression.builder()
-                .auctionId(event.getAuctionId())
-                .requestId(event.getRequestId())
-                .campaignId(event.getCampaignId())
-                .publisherId(event.getPublisherId())
-                .bidAmount(event.getBidAmount())
-                .eventTimestamp(event.getTimestamp())
-                .build();
-
-        impressionRepository.save(impression);
-        log.info("Impression persisted for auctionId: {}, campaign: {}", event.getAuctionId(), event.getCampaignId());
+        // TODO: Add idempotency check — use existsByAuctionId to skip duplicate Kafka events
+        // TODO: Map ImpressionWonEvent fields to an Impression entity
+        // TODO: Save the Impression entity via impressionRepository
+        // TODO: Log success with auctionId and campaignId
+        log.warn("processEvent not yet implemented for auctionId: {}", event.getAuctionId());
     }
 
     public List<Impression> getAllImpressions() {
