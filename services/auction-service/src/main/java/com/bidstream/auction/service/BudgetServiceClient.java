@@ -8,6 +8,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
+import java.util.Map;
+
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -45,5 +47,15 @@ public class BudgetServiceClient {
                 .status("DEGRADED")
                 .message("Budget service temporarily unavailable: " + ex.getMessage())
                 .build();
+    }
+
+    @CircuitBreaker(name = "budgetService", fallbackMethod = "deductFallback")
+    public void deductBudget(String campaignId, double amount) {
+        String url = budgetServiceUrl + "/api/budgets/" + campaignId + "/deduct";
+        restTemplate.postForObject(url, Map.of("amount", amount), Void.class);
+    }
+
+    public void deductFallback(String campaignId, double amount, Exception ex) {
+        log.warn("Budget deduction skipped for campaign {}: {}", campaignId, ex.getMessage());
     }
 }

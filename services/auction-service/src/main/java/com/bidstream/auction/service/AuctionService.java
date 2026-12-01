@@ -82,6 +82,9 @@ public class AuctionService {
                     .build();
             impressionEventProducer.publishImpressionWon(event);
 
+            // Deduct budget for winning campaign via circuit-breaker-protected call
+            budgetServiceClient.deductBudget(w.getId(), w.getBidAmount());
+
             return AuctionResultDto.builder()
                     .auctionId(auction.getId().toString())
                     .requestId(request.getRequestId())
