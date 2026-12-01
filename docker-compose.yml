@@ -172,7 +172,7 @@ services:
       AUCTION_DB_URL: jdbc:postgresql://auction-db:5432/auction_db
       DB_USERNAME: bidstream
       DB_PASSWORD: ${POSTGRES_PASSWORD:-bidstream_secret}
-      BUDGET_SERVICE_URL: http://budget-pacing-service:8003
+      BUDGET_GRPC_ADDRESS: static://budget-pacing-service:9090
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       KAFKA_TOPIC_IMPRESSION_WON: bidstream.impression-won
     depends_on:
@@ -197,6 +197,7 @@ services:
     container_name: bidstream-budget-pacing-service
     ports:
       - "8003:8003"
+      - "9090:9090"
     environment:
       BUDGET_DB_URL: jdbc:postgresql://budget-db:5432/budget_db
       DB_USERNAME: bidstream

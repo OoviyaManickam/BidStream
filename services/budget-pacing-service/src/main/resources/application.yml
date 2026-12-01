@@ -33,3 +33,7 @@ management:
 logging:
   level:
     com.bidstream: INFO
+
+grpc:
+  server:
+    port: 9090
