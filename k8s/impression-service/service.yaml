@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: impression-service
+  namespace: bidstream
+spec:
+  selector:
+    app: impression-service
+  ports:
+    - port: 8004
+      targetPort: 8004
+      protocol: TCP
+  type: ClusterIP

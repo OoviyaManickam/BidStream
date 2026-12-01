@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: bidstream-config
+  namespace: bidstream
+data:
+  KAFKA_BOOTSTRAP_SERVERS: "kafka-service:9092"
+  KAFKA_TOPIC_IMPRESSION_WON: "bidstream.impression-won"
+  BID_REQUEST_DB_URL: "jdbc:postgresql://bid-request-db-service:5432/bid_request_db"
+  AUCTION_DB_URL: "jdbc:postgresql://auction-db-service:5432/auction_db"
+  BUDGET_DB_URL: "jdbc:postgresql://budget-db-service:5432/budget_db"
+  IMPRESSION_DB_URL: "jdbc:postgresql://impression-db-service:5432/impression_db"
+  REDIS_URL: "redis://redis-service:6379"
+  DB_USERNAME: "bidstream"
+  BUDGET_SERVICE_URL: "http://budget-pacing-service:8003"
+  AUCTION_SERVICE_URL: "http://auction-service:8002"
+  BID_REQUEST_SERVICE_URL: "http://bid-request-service:8001"
+  IMPRESSION_SERVICE_URL: "http://impression-service:8004"

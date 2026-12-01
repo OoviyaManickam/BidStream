@@ -1,0 +1,50 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: impression-service
+  namespace: bidstream
+  labels:
+    app: impression-service
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: impression-service
+  template:
+    metadata:
+      labels:
+        app: impression-service
+    spec:
+      containers:
+        - name: impression-service
+          image: bidstream/impression-service:1.0.0
+          ports:
+            - containerPort: 8004
+          envFrom:
+            - configMapRef:
+                name: bidstream-config
+            - secretRef:
+                name: bidstream-secret
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8004
+            initialDelaySeconds: 90
+            periodSeconds: 30
+            failureThreshold: 3
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8004
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            failureThreshold: 3
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"

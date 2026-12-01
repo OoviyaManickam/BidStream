@@ -1,0 +1,42 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      routes:
+        - id: bid-request-service
+          uri: ${BID_REQUEST_SERVICE_URL:http://bid-request-service:8001}
+          predicates:
+            - Path=/api/bid-requests/**
+        - id: auction-service
+          uri: ${AUCTION_SERVICE_URL:http://auction-service:8002}
+          predicates:
+            - Path=/api/auctions/**
+        - id: budget-pacing-service
+          uri: ${BUDGET_SERVICE_URL:http://budget-pacing-service:8003}
+          predicates:
+            - Path=/api/budgets/**
+        - id: impression-service
+          uri: ${IMPRESSION_SERVICE_URL:http://impression-service:8004}
+          predicates:
+            - Path=/api/impressions/**
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,gateway,info
+  endpoint:
+    health:
+      show-details: always
+    gateway:
+      enabled: true
+
+logging:
+  level:
+    org.springframework.cloud.gateway: INFO
