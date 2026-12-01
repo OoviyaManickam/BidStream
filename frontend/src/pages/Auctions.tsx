@@ -14,11 +14,14 @@ export default function Auctions() {
   const [id, setId] = useState('')
   const [found, setFound] = useState<Auction | null>(null)
   const auctions = useSession((s) => s.auctions)
+  const addAuction = useSession((s) => s.addAuction)
 
   async function onFetch() {
     const n = Number(id)
     if (Number.isNaN(n)) return
-    setFound(await getAuction(n))
+    const a = await getAuction(n)
+    setFound(a)
+    addAuction(a)
   }
 
   const columns: Column<Auction>[] = [
