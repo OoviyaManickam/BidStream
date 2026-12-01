@@ -23,17 +23,23 @@ public class BudgetService {
     private static final Duration CACHE_TTL = Duration.ofSeconds(60);
 
     public BudgetEligibilityDto checkEligibility(String campaignId) {
-        // TODO: Check Redis cache first
-        // String cached = redisTemplate.opsForValue().get(CACHE_KEY_PREFIX + campaignId);
-        // if (cached != null) { return deserialize(cached); }
+        String cached = redisTemplate.opsForValue().get(CACHE_KEY_PREFIX + campaignId);
+        if (cached != null) {
+            boolean cachedEligible = Boolean.parseBoolean(cached);
+            log.debug("Cache hit for campaign {}: eligible={}", campaignId, cachedEligible);
+            return BudgetEligibilityDto.builder()
+                    .campaignId(campaignId)
+                    .eligible(cachedEligible)
+                    .status("CACHED")
+                    .build();
+        }
 
         Campaign campaign = getCampaign(campaignId);
         boolean eligible = campaign.getActive() && campaign.getRemainingBudget() > 0;
 
         log.debug("Eligibility check for {}: eligible={}, remaining={}", campaignId, eligible, campaign.getRemainingBudget());
 
-        // TODO: Cache result in Redis
-        // redisTemplate.opsForValue().set(CACHE_KEY_PREFIX + campaignId, serialize(result), CACHE_TTL);
+        redisTemplate.opsForValue().set(CACHE_KEY_PREFIX + campaignId, String.valueOf(eligible), CACHE_TTL);
 
         return BudgetEligibilityDto.builder()
                 .campaignId(campaignId)
@@ -60,8 +66,7 @@ public class BudgetService {
         campaign.setRemainingBudget(campaign.getRemainingBudget() - amount);
         campaignRepository.save(campaign);
 
-        // TODO: Invalidate Redis cache for this campaign
-        // redisTemplate.delete(CACHE_KEY_PREFIX + campaignId);
+        redisTemplate.delete(CACHE_KEY_PREFIX + campaignId);
 
         log.info("Deducted {} from campaign {}. Remaining: {}", amount, campaignId, campaign.getRemainingBudget());
 
