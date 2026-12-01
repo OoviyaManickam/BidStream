@@ -28,7 +28,7 @@ export function SidebarNav() {
               }`
             }
           >
-            <span className="w-4 text-center">{it.icon}</span> {it.label}
+            <span aria-hidden="true" className="w-4 text-center">{it.icon}</span> {it.label}
           </NavLink>
         ))}
       </nav>
