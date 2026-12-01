@@ -1,12 +1,33 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
+import { createBrowserRouter, RouterProvider } from 'react-router-dom'
 import './index.css'
+import { ThemeProvider } from './theme/ThemeProvider'
+import { AppShell } from './components/AppShell'
+import Overview from './pages/Overview'
+import BidRequests from './pages/BidRequests'
+import Auctions from './pages/Auctions'
+import Campaigns from './pages/Campaigns'
+import Impressions from './pages/Impressions'
+
+const router = createBrowserRouter([
+  {
+    path: '/',
+    element: <AppShell />,
+    children: [
+      { index: true, element: <Overview /> },
+      { path: 'bid-requests', element: <BidRequests /> },
+      { path: 'auctions', element: <Auctions /> },
+      { path: 'campaigns', element: <Campaigns /> },
+      { path: 'impressions', element: <Impressions /> },
+    ],
+  },
+])
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <div className="p-8 font-sans text-text">
-      <h1 className="text-2xl font-semibold">BidStream</h1>
-      <p className="text-muted font-mono">tokens loaded</p>
-    </div>
+    <ThemeProvider>
+      <RouterProvider router={router} />
+    </ThemeProvider>
   </React.StrictMode>,
 )
