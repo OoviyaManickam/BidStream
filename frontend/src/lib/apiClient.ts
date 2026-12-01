@@ -84,7 +84,7 @@ export function deductBudget(campaignId: string, amount: number): Promise<Budget
 }
 
 export function getImpressions(): Promise<Impression[]> {
-  return resolve(() => http<Impression[]>('/api/impressions'), () => MOCK_IMPRESSIONS)
+  return resolve(() => http<Impression[]>('/api/impressions'), () => [...MOCK_IMPRESSIONS])
 }
 
 export function getImpressionsByCampaign(campaignId: string): Promise<Impression[]> {
@@ -94,7 +94,7 @@ export function getImpressionsByCampaign(campaignId: string): Promise<Impression
   )
 }
 
-export async function getKnownCampaigns(): Promise<Campaign[]> {
+export function getKnownCampaigns(): Promise<Campaign[]> {
   return Promise.all(KNOWN_CAMPAIGN_IDS.map((id) => getCampaign(id)))
 }
 
