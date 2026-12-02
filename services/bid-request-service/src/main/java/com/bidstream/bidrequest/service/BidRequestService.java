@@ -49,19 +49,11 @@ public class BidRequestService {
                 .build();
         bidRequestRepository.save(bidRequest);
 
-        // TODO: Call Auction Service synchronously
-        // AuctionResultDto result = restTemplate.postForObject(
-        //     auctionServiceUrl + "/api/auctions",
-        //     dto,
-        //     AuctionResultDto.class
-        // );
-
-        // Stub response until auction service integration is wired
-        AuctionResultDto result = AuctionResultDto.builder()
-                .requestId(dto.getRequestId())
-                .status("PENDING")
-                .message("TODO: integrate with auction service at " + auctionServiceUrl)
-                .build();
+        // Call Auction Service synchronously
+        AuctionResultDto result = restTemplate.postForObject(
+                auctionServiceUrl + "/api/auctions",
+                dto,
+                AuctionResultDto.class);
 
         // Update status after auction
         bidRequest.setStatus("PROCESSED");
