@@ -19,10 +19,12 @@ public class BudgetServiceClient {
 
     @CircuitBreaker(name = "budgetService", fallbackMethod = "budgetFallback")
     public BudgetEligibilityDto checkEligibility(String campaignId) {
-        log.debug("gRPC checkEligibility for campaign: {}", campaignId);
+        log.info("[gRPC → BudgetService] checkEligibility: campaign={}", campaignId);
         BudgetEligibilityResponse response = budgetStub.checkEligibility(
                 BudgetEligibilityRequest.newBuilder().setCampaignId(campaignId).build()
         );
+        log.info("[gRPC ← BudgetService] campaign={} | eligible={} | remaining=${} | status={}",
+                campaignId, response.getEligible(), response.getRemainingBudget(), response.getStatus());
         return BudgetEligibilityDto.builder()
                 .campaignId(response.getCampaignId())
                 .eligible(response.getEligible())
@@ -32,7 +34,8 @@ public class BudgetServiceClient {
     }
 
     public BudgetEligibilityDto budgetFallback(String campaignId, Exception ex) {
-        log.warn("Budget service unavailable for campaign {}. Circuit breaker active. Cause: {}", campaignId, ex.getMessage());
+        log.warn("[FALLBACK] Budget service unavailable for campaign={} → returning eligible=false (DEGRADED). Cause: {}",
+                campaignId, ex.getMessage());
         return BudgetEligibilityDto.builder()
                 .campaignId(campaignId)
                 .eligible(false)
@@ -43,16 +46,18 @@ public class BudgetServiceClient {
 
     @CircuitBreaker(name = "budgetService", fallbackMethod = "deductFallback")
     public void deductBudget(String campaignId, double amount) {
-        log.debug("gRPC deductBudget for campaign: {}, amount: {}", campaignId, amount);
+        log.info("[gRPC → BudgetService] deductBudget: campaign={}, amount=${}", campaignId, amount);
         budgetStub.deductBudget(
                 DeductBudgetRequest.newBuilder()
                         .setCampaignId(campaignId)
                         .setAmount(amount)
                         .build()
         );
+        log.info("[gRPC ← BudgetService] Budget deducted: campaign={}, amount=${}", campaignId, amount);
     }
 
     public void deductFallback(String campaignId, double amount, Exception ex) {
-        log.warn("Budget deduction skipped for campaign {}: {}", campaignId, ex.getMessage());
+        log.warn("[FALLBACK] Budget deduction skipped for campaign={}, amount=${} → Cause: {}",
+                campaignId, amount, ex.getMessage());
     }
 }

@@ -43,7 +43,9 @@ public class AuctionService {
                 .filter(c -> matches(c.getTargetDevice(), request.getDevice()))
                 .filter(c -> matches(c.getTargetCategory(), request.getCategory()))
                 .collect(Collectors.toList());
-        log.debug("Campaigns matching targeting: {}", matchingCampaigns.size());
+        log.info("[AUCTION] Targeting match: {}/{} campaigns match (country={}, device={}, category={})",
+                matchingCampaigns.size(), allCampaigns.size(),
+                request.getCountry(), request.getDevice(), request.getCategory());
 
         // Step 3: Check budget eligibility for each matching campaign via REST + circuit breaker
         List<Campaign> eligibleCampaigns = matchingCampaigns.stream()
