@@ -23,11 +23,13 @@ services:
         condition: service_healthy
     ports:
       - "9092:9092"
+      - "29092:29092"
     environment:
       KAFKA_BROKER_ID: 1
       KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,PLAINTEXT_HOST://0.0.0.0:29092
       KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
@@ -139,7 +141,7 @@ services:
     build:
       context: ./services/bid-request-service
       dockerfile: Dockerfile
-    image: ${DOCKER_USERNAME:-bidstream}/bid-request-service:1.0.0
+    image: chaitanya11110/bid-request-service:1.0.0
     container_name: bidstream-bid-request-service
     ports:
       - "8001:8001"
@@ -152,7 +154,7 @@ services:
       bid-request-db:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8001/health || exit 1"]
+      test: ["CMD-SHELL", "curl -f http://localhost:8001/health || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 5
@@ -164,7 +166,7 @@ services:
     build:
       context: ./services/auction-service
       dockerfile: Dockerfile
-    image: ${DOCKER_USERNAME:-bidstream}/auction-service:1.0.0
+    image: chaitanya11110/auction-service:1.0.0
     container_name: bidstream-auction-service
     ports:
       - "8002:8002"
@@ -181,7 +183,7 @@ services:
       kafka:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8002/health || exit 1"]
+      test: ["CMD-SHELL", "curl -f http://localhost:8002/health || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 5
@@ -193,7 +195,7 @@ services:
     build:
       context: ./services/budget-pacing-service
       dockerfile: Dockerfile
-    image: ${DOCKER_USERNAME:-bidstream}/budget-pacing-service:1.0.0
+    image: chaitanya11110/budget-pacing-service:1.0.0
     container_name: bidstream-budget-pacing-service
     ports:
       - "8003:8003"
@@ -209,7 +211,7 @@ services:
       redis:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8003/health || exit 1"]
+      test: ["CMD-SHELL", "curl -f http://localhost:8003/health || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 5
@@ -221,7 +223,7 @@ services:
     build:
       context: ./services/impression-service
       dockerfile: Dockerfile
-    image: ${DOCKER_USERNAME:-bidstream}/impression-service:1.0.0
+    image: chaitanya11110/impression-service:1.0.0
     container_name: bidstream-impression-service
     ports:
       - "8004:8004"
@@ -237,7 +239,7 @@ services:
       kafka:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8004/health || exit 1"]
+      test: ["CMD-SHELL", "curl -f http://localhost:8004/health || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 5
@@ -249,7 +251,7 @@ services:
     build:
       context: ./services/api-gateway
       dockerfile: Dockerfile
-    image: ${DOCKER_USERNAME:-bidstream}/api-gateway:1.0.0
+    image: chaitanya11110/api-gateway:1.0.0
     container_name: bidstream-api-gateway
     ports:
       - "8080:8080"
@@ -268,7 +270,7 @@ services:
       impression-service:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health || exit 1"]
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/actuator/health || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 5
