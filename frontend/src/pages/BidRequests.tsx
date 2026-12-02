@@ -82,6 +82,22 @@ export default function BidRequests() {
                 <span className="font-mono text-[13px] text-muted">{money(result.bidAmount)}</span>
               </div>
               {result.message && <p className="text-[12px] text-muted">{result.message}</p>}
+              {result.bids && result.bids.length > 0 && (
+                <div className="mt-3 border-t border-border pt-3">
+                  <p className="mb-2 text-[11px] uppercase tracking-wide text-muted">
+                    {result.bids.length} campaigns competed · highest eligible bid wins
+                  </p>
+                  {result.bids.map((b) => (
+                    <div key={b.campaignId} className="flex items-center justify-between border-b border-border/50 py-1.5 last:border-0">
+                      <span className="font-mono text-[12.5px]">{b.campaignId}</span>
+                      <div className="flex items-center gap-2.5">
+                        <span className="font-mono text-[12.5px] text-muted">{money(b.bidAmount)}</span>
+                        <StatusPill status={b.status} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </Panel>

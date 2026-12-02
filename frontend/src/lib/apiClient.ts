@@ -106,7 +106,15 @@ function mockAuctionResult(input: BidRequestInput): AuctionResult {
     requestId: input.requestId,
     status: 'WON',
     campaignId: winner,
-    bidAmount: 2.8,
+    bidAmount: 6.0,
     message: 'Auction completed (simulated)',
+    bids: [
+      { campaignId: 'campaign-104', bidAmount: 6.0, status: 'WON' },
+      { campaignId: 'campaign-101', bidAmount: 5.25, status: 'OUTBID' },
+      { campaignId: 'campaign-102', bidAmount: 4.5, status: 'OUTBID' },
+      { campaignId: 'campaign-106', bidAmount: 4.2, status: 'OUTBID' },
+      { campaignId: 'campaign-103', bidAmount: 3.75, status: 'OUTBID' },
+      { campaignId: 'campaign-110', bidAmount: 2.6, status: 'OUTBID' },
+    ],
   }
 }

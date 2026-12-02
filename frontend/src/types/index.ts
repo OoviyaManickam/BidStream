@@ -2,6 +2,14 @@ export type DataSource = 'LIVE' | 'SIMULATED'
 
 export type AuctionStatus = 'WON' | 'NO_BID' | 'PENDING'
 
+export type BidStatus = 'WON' | 'OUTBID' | 'INELIGIBLE'
+
+export interface CampaignBid {
+  campaignId: string
+  bidAmount: number
+  status: BidStatus
+}
+
 export interface BidRequestInput {
   requestId: string
   publisherId: string
@@ -18,6 +26,7 @@ export interface AuctionResult {
   campaignId: string | null
   bidAmount: number | null
   message?: string
+  bids?: CampaignBid[]
 }
 
 export interface BidRequestRecord {
