@@ -24,6 +24,17 @@ down:
 logs:
 	docker compose logs -f --tail=50
 
+## ── Docker images for the Live-Auction platform (K8s) ─────────────────
+## Docker builds use eclipse-temurin:17 internally, so they are unaffected by
+## a newer local JDK. Builds the 4 new services + the updated gateway.
+docker-build-la:
+	docker build -t $(DOCKER_USERNAME)/la-auth-service:1.0.0 services/la-auth-service
+	docker build -t $(DOCKER_USERNAME)/la-auction-service:1.0.0 services/la-auction-service
+	docker build -t $(DOCKER_USERNAME)/la-bidding-service:1.0.0 services/la-bidding-service
+	docker build -t $(DOCKER_USERNAME)/la-feed-service:1.0.0 services/la-feed-service
+	docker build -t $(DOCKER_USERNAME)/api-gateway:1.0.0 services/api-gateway
+	@echo "Live-auction images built."
+
 ## ── Docker Hub Registry ───────────────────────────────────────────────
 push:
 	docker push $(DOCKER_USERNAME)/bid-request-service:1.0.0
@@ -31,6 +42,10 @@ push:
 	docker push $(DOCKER_USERNAME)/budget-pacing-service:1.0.0
 	docker push $(DOCKER_USERNAME)/impression-service:1.0.0
 	docker push $(DOCKER_USERNAME)/api-gateway:1.0.0
+	docker push $(DOCKER_USERNAME)/la-auth-service:1.0.0
+	docker push $(DOCKER_USERNAME)/la-auction-service:1.0.0
+	docker push $(DOCKER_USERNAME)/la-bidding-service:1.0.0
+	docker push $(DOCKER_USERNAME)/la-feed-service:1.0.0
 
 build-push: up push
 
@@ -48,6 +63,10 @@ k8s-deploy:
 	kubectl apply -f k8s/budget-pacing-service/
 	kubectl apply -f k8s/impression-service/
 	kubectl apply -f k8s/auction-service/
+	kubectl apply -f k8s/la-auth-service/
+	kubectl apply -f k8s/la-auction-service/
+	kubectl apply -f k8s/la-bidding-service/
+	kubectl apply -f k8s/la-feed-service/
 	kubectl apply -f k8s/api-gateway/
 	@echo "Deployment complete. Run: kubectl get pods -n bidstream"
 

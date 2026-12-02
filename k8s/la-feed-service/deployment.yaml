@@ -1,0 +1,64 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: la-feed-service
+  namespace: bidstream
+  labels:
+    app: la-feed-service
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: la-feed-service
+  template:
+    metadata:
+      labels:
+        app: la-feed-service
+    spec:
+      containers:
+        - name: la-feed-service
+          image: chaitanya11110/la-feed-service:1.0.0
+          ports:
+            - containerPort: 8088
+          envFrom:
+            - configMapRef:
+                name: bidstream-config
+            - secretRef:
+                name: bidstream-secret
+          livenessProbe:
+            httpGet:
+              path: /api/feed/health
+              port: 8088
+            initialDelaySeconds: 90
+            periodSeconds: 30
+            failureThreshold: 3
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /api/feed/health
+              port: 8088
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            failureThreshold: 3
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: la-feed-service
+  namespace: bidstream
+spec:
+  selector:
+    app: la-feed-service
+  ports:
+    - port: 8088
+      targetPort: 8088
+      protocol: TCP
+  type: ClusterIP

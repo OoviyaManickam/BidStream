@@ -1,0 +1,71 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: la-auction-service
+  namespace: bidstream
+  labels:
+    app: la-auction-service
+spec:
+  # 3 replicas — the live-auction core, used for the K8s self-healing demonstration
+  replicas: 3
+  selector:
+    matchLabels:
+      app: la-auction-service
+  template:
+    metadata:
+      labels:
+        app: la-auction-service
+    spec:
+      containers:
+        - name: la-auction-service
+          image: chaitanya11110/la-auction-service:1.0.0
+          ports:
+            - containerPort: 8086
+            - containerPort: 9091
+          envFrom:
+            - configMapRef:
+                name: bidstream-config
+            - secretRef:
+                name: bidstream-secret
+          livenessProbe:
+            httpGet:
+              path: /api/live-auctions/health
+              port: 8086
+            initialDelaySeconds: 90
+            periodSeconds: 30
+            failureThreshold: 3
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /api/live-auctions/health
+              port: 8086
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            failureThreshold: 3
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "512Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: la-auction-service
+  namespace: bidstream
+spec:
+  selector:
+    app: la-auction-service
+  ports:
+    - name: http
+      port: 8086
+      targetPort: 8086
+      protocol: TCP
+    - name: grpc
+      port: 9091
+      targetPort: 9091
+      protocol: TCP
+  type: ClusterIP
