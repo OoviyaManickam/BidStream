@@ -60,6 +60,24 @@ public class AuctionService {
         Optional<Campaign> winner = eligibleCampaigns.stream()
                 .max(Comparator.comparingDouble(Campaign::getBidAmount));
 
+        // Build the full competing-bids list for visibility (sorted by bid, highest first).
+        // This is what makes the simultaneous auction visible: every matching campaign that
+        // "bid" on this request, marked WON / OUTBID / INELIGIBLE.
+        String winnerId = winner.map(Campaign::getId).orElse(null);
+        java.util.Set<String> eligibleIds = eligibleCampaigns.stream()
+                .map(Campaign::getId)
+                .collect(Collectors.toSet());
+        List<com.bidstream.auction.dto.CampaignBid> bids = matchingCampaigns.stream()
+                .sorted(Comparator.comparingDouble(Campaign::getBidAmount).reversed())
+                .map(c -> com.bidstream.auction.dto.CampaignBid.builder()
+                        .campaignId(c.getId())
+                        .bidAmount(c.getBidAmount())
+                        .status(c.getId().equals(winnerId) ? "WON"
+                                : eligibleIds.contains(c.getId()) ? "OUTBID" : "INELIGIBLE")
+                        .build())
+                .collect(Collectors.toList());
+        log.info("[AUCTION] {} campaigns competed — winner: {}", bids.size(), winnerId != null ? winnerId : "none");
+
         // Step 5: Persist auction record
         Auction auction = Auction.builder()
                 .requestId(request.getRequestId())
@@ -93,6 +111,7 @@ public class AuctionService {
                     .status("WON")
                     .campaignId(w.getId())
                     .bidAmount(w.getBidAmount())
+                    .bids(bids)
                     .build();
         } else {
             log.info("Auction NO_BID: requestId={}", request.getRequestId());
@@ -101,6 +120,7 @@ public class AuctionService {
                     .requestId(request.getRequestId())
                     .status("NO_BID")
                     .message("No eligible campaigns found")
+                    .bids(bids)
                     .build();
         }
     }

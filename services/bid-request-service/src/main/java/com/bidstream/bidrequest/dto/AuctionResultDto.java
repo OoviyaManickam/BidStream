@@ -5,6 +5,8 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.util.List;
+
 @Data
 @Builder
 @NoArgsConstructor
@@ -16,4 +18,6 @@ public class AuctionResultDto {
     private String campaignId;
     private Double bidAmount;
     private String message;
+    // Competing campaigns from the auction, passed through from auction-service
+    private List<CampaignBid> bids;
 }
