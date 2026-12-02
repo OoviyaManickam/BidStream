@@ -7,7 +7,12 @@ spec:
   selector:
     app: budget-pacing-service
   ports:
-    - port: 8003
+    - name: http
+      port: 8003
       targetPort: 8003
+      protocol: TCP
+    - name: grpc
+      port: 9090
+      targetPort: 9090
       protocol: TCP
   type: ClusterIP

@@ -12,7 +12,7 @@ data:
   IMPRESSION_DB_URL: "jdbc:postgresql://impression-db-service:5432/impression_db"
   REDIS_URL: "redis://redis-service:6379"
   DB_USERNAME: "bidstream"
-  BUDGET_SERVICE_URL: "http://budget-pacing-service:8003"
+  BUDGET_GRPC_ADDRESS: "static://budget-pacing-service:9090"
   AUCTION_SERVICE_URL: "http://auction-service:8002"
   BID_REQUEST_SERVICE_URL: "http://bid-request-service:8001"
   IMPRESSION_SERVICE_URL: "http://impression-service:8004"
