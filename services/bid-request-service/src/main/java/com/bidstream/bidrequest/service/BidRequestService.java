@@ -49,11 +49,11 @@ public class BidRequestService {
                 .build();
         bidRequestRepository.save(bidRequest);
 
-        // Call Auction Service synchronously
         AuctionResultDto result = restTemplate.postForObject(
                 auctionServiceUrl + "/api/auctions",
                 dto,
-                AuctionResultDto.class);
+                AuctionResultDto.class
+        );
 
         // Update status after auction
         bidRequest.setStatus("PROCESSED");

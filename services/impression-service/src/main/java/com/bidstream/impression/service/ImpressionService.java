@@ -32,7 +32,6 @@ public class ImpressionService {
                 .build();
 
         impressionRepository.save(impression);
-
         log.info("Impression persisted for auctionId: {}, campaign: {}", event.getAuctionId(), event.getCampaignId());
     }
 
