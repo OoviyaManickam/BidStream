@@ -28,6 +28,9 @@ mvnw.cmd
 .env
 *.env.local
 
+# Kubernetes secrets — never commit real secret values (create via `kubectl create secret`)
+k8s/secret.yaml
+
 # OS
 .DS_Store
 Thumbs.db
