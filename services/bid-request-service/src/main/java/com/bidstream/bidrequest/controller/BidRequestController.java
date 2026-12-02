@@ -6,6 +6,7 @@ import com.bidstream.bidrequest.model.BidRequest;
 import com.bidstream.bidrequest.service.BidRequestService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -22,7 +23,7 @@ public class BidRequestController {
 
     @PostMapping
     @Operation(summary = "Submit a bid request", description = "Validates and forwards a bid request to the auction engine")
-    public ResponseEntity<AuctionResultDto> submitBidRequest(@RequestBody BidRequestInputDto dto) {
+    public ResponseEntity<AuctionResultDto> submitBidRequest(@Valid @RequestBody BidRequestInputDto dto) {
         AuctionResultDto result = bidRequestService.submitBidRequest(dto);
         return ResponseEntity.ok(result);
     }
