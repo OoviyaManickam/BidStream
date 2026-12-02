@@ -10,6 +10,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import jakarta.validation.Valid;
 import java.util.Map;
 
 @RestController
@@ -22,7 +23,7 @@ public class BidRequestController {
 
     @PostMapping
     @Operation(summary = "Submit a bid request", description = "Validates and forwards a bid request to the auction engine")
-    public ResponseEntity<AuctionResultDto> submitBidRequest(@RequestBody BidRequestInputDto dto) {
+    public ResponseEntity<AuctionResultDto> submitBidRequest(@Valid @RequestBody BidRequestInputDto dto) {
         AuctionResultDto result = bidRequestService.submitBidRequest(dto);
         return ResponseEntity.ok(result);
     }
