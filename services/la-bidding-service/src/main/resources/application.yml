@@ -1,0 +1,56 @@
+server:
+  port: 8087
+
+spring:
+  application:
+    name: la-bidding-service
+  datasource:
+    url: ${LA_BIDS_DB_URL:jdbc:h2:file:./data/labids}
+    username: ${DB_USERNAME:sa}
+    password: ${DB_PASSWORD:}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+
+grpc:
+  client:
+    auction-bid:
+      address: ${LA_AUCTION_GRPC_ADDRESS:static://localhost:9091}
+      negotiation-type: plaintext
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      auctionService:
+        registerHealthIndicator: true
+        slidingWindowSize: 10
+        slidingWindowType: COUNT_BASED
+        failureRateThreshold: 50
+        waitDurationInOpenState: 30s
+        permittedNumberOfCallsInHalfOpenState: 3
+        automaticTransitionFromOpenToHalfOpenEnabled: true
+        recordExceptions:
+          - io.grpc.StatusRuntimeException
+          - java.io.IOException
+          - java.net.ConnectException
+
+security:
+  jwt:
+    secret: ${JWT_SECRET:bidstream-live-auction-dev-secret-change-me-32bytes!!}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,circuitbreakers
+  endpoint:
+    health:
+      show-details: always
+  health:
+    circuitbreakers:
+      enabled: true
+
+logging:
+  level:
+    com.bidstream: INFO

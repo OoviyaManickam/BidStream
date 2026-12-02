@@ -1,0 +1,11 @@
+syntax = "proto3";
+option java_multiple_files = true;
+option java_package = "com.bidstream.laauction.grpc";
+package laauction;
+service AuctionBidService {
+  rpc ApplyBid (ApplyBidRequest) returns (BidResult);
+  rpc Retract (RetractRequest) returns (BidResult);
+}
+message ApplyBidRequest { int64 auction_id = 1; string bidder = 2; double amount = 3; }
+message RetractRequest { int64 auction_id = 1; string bidder = 2; }
+message BidResult { bool accepted = 1; string status = 2; double current_high = 3; string current_high_bidder = 4; string winner = 5; bool closed = 6; double min_next_bid = 7; string reason = 8; }
