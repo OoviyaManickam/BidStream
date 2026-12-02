@@ -36,15 +36,13 @@ resilience4j:
         permittedNumberOfCallsInHalfOpenState: 3
         automaticTransitionFromOpenToHalfOpenEnabled: true
         recordExceptions:
-          - io.grpc.StatusRuntimeException
+          - org.springframework.web.client.RestClientException
           - java.io.IOException
           - java.net.ConnectException
 
-grpc:
-  client:
-    budget-service:
-      address: ${BUDGET_GRPC_ADDRESS:static://localhost:9090}
-      negotiationType: PLAINTEXT
+budget:
+  service:
+    url: ${BUDGET_SERVICE_URL:http://localhost:8003}
 
 management:
   endpoints:

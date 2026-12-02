@@ -1,34 +1,33 @@
 package com.bidstream.auction.service;
 
 import com.bidstream.auction.dto.BudgetEligibilityDto;
-import com.bidstream.grpc.BudgetEligibilityRequest;
-import com.bidstream.grpc.BudgetEligibilityResponse;
-import com.bidstream.grpc.BudgetServiceGrpc;
-import com.bidstream.grpc.DeductBudgetRequest;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import lombok.extern.slf4j.Slf4j;
-import net.devh.boot.grpc.client.inject.GrpcClient;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+import java.util.Map;
 
 @Service
 @Slf4j
 public class BudgetServiceClient {
 
-    @GrpcClient("budget-service")
-    private BudgetServiceGrpc.BudgetServiceBlockingStub budgetStub;
+    private final RestTemplate restTemplate;
+
+    @Value("${budget.service.url}")
+    private String budgetServiceUrl;
+
+    public BudgetServiceClient(RestTemplate restTemplate) {
+        this.restTemplate = restTemplate;
+    }
 
     @CircuitBreaker(name = "budgetService", fallbackMethod = "budgetFallback")
     public BudgetEligibilityDto checkEligibility(String campaignId) {
-        log.debug("gRPC checkEligibility for campaign: {}", campaignId);
-        BudgetEligibilityResponse response = budgetStub.checkEligibility(
-                BudgetEligibilityRequest.newBuilder().setCampaignId(campaignId).build()
-        );
-        return BudgetEligibilityDto.builder()
-                .campaignId(response.getCampaignId())
-                .eligible(response.getEligible())
-                .remainingBudget(response.getRemainingBudget())
-                .status(response.getStatus())
-                .build();
+        log.debug("REST checkEligibility for campaign: {}", campaignId);
+        return restTemplate.getForObject(
+                budgetServiceUrl + "/api/budgets/" + campaignId + "/eligibility",
+                BudgetEligibilityDto.class);
     }
 
     public BudgetEligibilityDto budgetFallback(String campaignId, Exception ex) {
@@ -43,16 +42,11 @@ public class BudgetServiceClient {
 
     @CircuitBreaker(name = "budgetService", fallbackMethod = "deductFallback")
     public void deductBudget(String campaignId, double amount) {
-        log.debug("gRPC deductBudget for campaign: {}, amount: {}", campaignId, amount);
-        budgetStub.deductBudget(
-                DeductBudgetRequest.newBuilder()
-                        .setCampaignId(campaignId)
-                        .setAmount(amount)
-                        .build()
-        );
+        String url = budgetServiceUrl + "/api/budgets/" + campaignId + "/deduct?amount=" + amount;
+        restTemplate.postForObject(url, Map.of("amount", amount), Void.class);
     }
 
     public void deductFallback(String campaignId, double amount, Exception ex) {
-        log.warn("Budget deduction skipped for campaign {}: {}", campaignId, ex.getMessage());
+        log.warn("Budget deduction skipped for campaign {} due to circuit breaker: {}", campaignId, ex.getMessage());
     }
 }
