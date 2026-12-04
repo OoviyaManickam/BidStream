@@ -15,5 +15,7 @@ public record PublishAuctionRequest(
         Instant startAt,
         @NotNull @Positive(message = "antiSnipeSeconds must be positive") Integer antiSnipeSeconds,
         // hard end deadline — required
-        @NotNull(message = "endAt is required") Instant endAt
+        @NotNull(message = "endAt is required") Instant endAt,
+        // optional free-text description of the auction
+        String description
 ) {}

@@ -59,7 +59,7 @@ function AuctionCard({ a, onEnter }: { a: LiveAuction; onEnter: (id: number) => 
   )
 }
 
-const EMPTY_FORM = { campaignName: '', startingPrice: '50', minIncrement: '5', buyNowPrice: '200', antiSnipeSeconds: '30', startAt: '', endAt: '' }
+const EMPTY_FORM = { campaignName: '', description: '', startingPrice: '50', minIncrement: '5', buyNowPrice: '200', antiSnipeSeconds: '30', startAt: '', endAt: '' }
 
 export default function LiveAuctions() {
   const [auctions, setAuctions] = useState<LiveAuction[]>([])
@@ -104,6 +104,7 @@ export default function LiveAuctions() {
         antiSnipeSeconds: Number(form.antiSnipeSeconds),
         startAt,
         endAt: endAtIso,
+        description: form.description.trim(),
       })
       setForm({ ...EMPTY_FORM })
       setStartNow(true)
@@ -153,6 +154,16 @@ export default function LiveAuctions() {
               <Field label="Buy-now ($)" value={form.buyNowPrice} onChange={(v) => set('buyNowPrice', v)} />
               <Field label="Soft-close (s)" value={form.antiSnipeSeconds} onChange={(v) => set('antiSnipeSeconds', v)} />
             </div>
+            <label className="mt-3 block">
+              <span className="mb-1.5 block text-[11px] uppercase tracking-wide text-muted">Description (optional)</span>
+              <textarea
+                className="w-full resize-y rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text outline-none focus:border-accent"
+                rows={3}
+                value={form.description}
+                onChange={(e) => set('description', e.target.value)}
+                placeholder="What is this ad slot about? Audience, placement, reach…"
+              />
+            </label>
             <div className="mt-3 space-y-3">
               <label className="flex items-center gap-2 text-[13px]">
                 <input type="checkbox" checked={startNow} onChange={(e) => setStartNow(e.target.checked)} />

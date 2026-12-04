@@ -54,6 +54,7 @@ public class AuctionService {
         }
         Auction a = Auction.builder()
                 .campaignName(req.campaignName())
+                .description(req.description())
                 .ownerName(publisher)
                 .status(openNow ? "OPEN" : "SCHEDULED")
                 .startTime(openNow ? now : req.startAt())
@@ -234,7 +235,7 @@ public class AuctionService {
                 secondsLeft = Math.max(0, effectiveClose.getEpochSecond() - now.getEpochSecond());
             }
         }
-        return new AuctionView(a.getId(), a.getCampaignName(), a.getOwnerName(), a.getStatus(),
+        return new AuctionView(a.getId(), a.getCampaignName(), a.getOwnerName(), a.getDescription(), a.getStatus(),
                 a.getStartingPrice(), a.getMinIncrement(), a.getBuyNowPrice(),
                 a.getCurrentHighAmount(), a.getCurrentHighBidder(), minNextBid(a),
                 secondsUntilStart, secondsLeft, a.getWinnerName());

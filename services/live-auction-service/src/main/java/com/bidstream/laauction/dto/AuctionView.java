@@ -4,6 +4,7 @@ public record AuctionView(
         Long id,
         String campaignName,
         String ownerName,
+        String description,
         String status,
         double startingPrice,
         double minIncrement,

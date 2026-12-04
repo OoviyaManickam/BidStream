@@ -117,6 +117,14 @@ export default function AuctionRoom() {
         <AuctionStatusPill status={auction.status} />
       </header>
 
+      {auction.description && (
+        <div className="mb-[18px]">
+          <Panel title="About this auction">
+            <p className="whitespace-pre-line text-[13px] leading-relaxed text-muted">{auction.description}</p>
+          </Panel>
+        </div>
+      )}
+
       {isClosed && (
         <div className="mb-[18px] rounded-2xl border border-border bg-surface p-4 text-center shadow-elevated">
           <div className="text-[11px] uppercase tracking-wide text-muted">Winner</div>

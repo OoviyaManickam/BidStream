@@ -76,14 +76,16 @@ class AuctionServiceTest {
     void publishPersistsOwnerAndEndTime() {
         Instant end = Instant.now().plusSeconds(3600);
         PublishAuctionRequest req = new PublishAuctionRequest(
-                "Nike", 50.0, 5.0, 200.0, null, 30, end);
+                "Nike", 50.0, 5.0, 200.0, null, 30, end, "Prime homepage slot");
 
         AuctionView v = service.publish(req, "alice");
 
         assertThat(v.ownerName()).isEqualTo("alice");
+        assertThat(v.description()).isEqualTo("Prime homepage slot");
         ArgumentCaptor<Auction> cap = ArgumentCaptor.forClass(Auction.class);
         verify(repo, atLeastOnce()).save(cap.capture());
         assertThat(cap.getValue().getOwnerName()).isEqualTo("alice");
+        assertThat(cap.getValue().getDescription()).isEqualTo("Prime homepage slot");
         assertThat(cap.getValue().getEndTime()).isEqualTo(end);
     }
 
@@ -92,7 +94,7 @@ class AuctionServiceTest {
         Instant start = Instant.now().plusSeconds(600);
         Instant end = Instant.now().plusSeconds(300); // before start
         PublishAuctionRequest req = new PublishAuctionRequest(
-                "Nike", 50.0, 5.0, 200.0, start, 30, end);
+                "Nike", 50.0, 5.0, 200.0, start, 30, end, "x");
 
         assertThatThrownBy(() -> service.publish(req, "alice"))
                 .isInstanceOf(ResponseStatusException.class)
