@@ -125,7 +125,7 @@ make k8s-deploy
 # 3. Verify all pods are Running
 kubectl get pods -n bidstream
 
-# 4. Access via port-forward (if LoadBalancer not resolving)
+# 4. Forward the gateway to localhost
 kubectl port-forward svc/api-gateway 8080:8080 -n bidstream
 
 # 5. Open the UI
