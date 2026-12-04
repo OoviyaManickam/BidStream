@@ -20,6 +20,16 @@ public class Auction {
     @Column(nullable = false)
     private String campaignName;
 
+    // Free-text description of what the auction is about (optional)
+    @Column(length = 1000)
+    private String description;
+
+    // Username of the publisher (from JWT at publish time)
+    private String ownerName;
+
+    // Hard deadline — the auction always closes by this instant
+    private Instant endTime;
+
     // SCHEDULED -> OPEN -> CLOSED
     @Column(nullable = false)
     private String status;

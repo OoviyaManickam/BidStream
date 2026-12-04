@@ -132,6 +132,17 @@ kubectl port-forward svc/api-gateway 8080:8080 -n bidstream
 open http://localhost:5173   # Vite dev server proxies /api → 8080
 ```
 
+### Demo accounts
+
+On first start (empty databases) the platform seeds two demo bidders and two auctions owned by them. Log in with either:
+
+| Username     | Password  | Owns auction                       |
+|--------------|-----------|------------------------------------|
+| `nike_media` | `demo1234`| Nike Sports — Homepage Takeover    |
+| `espn_ads`   | `demo1234`| ESPN Premium — Live Scoreboard     |
+
+An owner cannot bid on their own auction — log in as the *other* user (or register your own) to place bids. Seeded auctions and users only appear on a fresh database; see the reset note below.
+
 ---
 
 ## Circuit Breaker Failure Demo

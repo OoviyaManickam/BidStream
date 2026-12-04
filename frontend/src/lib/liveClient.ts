@@ -3,6 +3,8 @@ import { useAuth } from '../store/auth'
 export interface LiveAuction {
   id: number
   campaignName: string
+  ownerName: string | null
+  description: string | null
   status: 'SCHEDULED' | 'OPEN' | 'CLOSED'
   startingPrice: number
   minIncrement: number
@@ -41,6 +43,10 @@ export interface History {
   wins: { auctionId: number; campaignName: string; amount: number }[]
 }
 
+export interface Wallet {
+  balance: number
+}
+
 export interface UserNotification {
   id: number
   username: string
@@ -59,6 +65,8 @@ export interface PublishAuctionInput {
   buyNowPrice: number
   antiSnipeSeconds: number
   startAt: string | null // ISO instant, or null = open now
+  endAt: string // ISO instant — required hard end deadline
+  description: string // optional free-text; '' when omitted
 }
 
 // All calls go through the API Gateway (Vite proxies /api -> :8080).
@@ -119,6 +127,14 @@ export function placeBid(id: number, amount: number) {
 }
 export function retract(id: number) {
   return api<BidResult>(`/bids/${id}/retract`, { method: 'POST' })
+}
+
+// wallet (bidding-service)
+export function getWallet() {
+  return api<Wallet>('/wallet')
+}
+export function addFunds(amount: number) {
+  return api<Wallet>('/wallet/topup', { method: 'POST', body: JSON.stringify({ amount }) })
 }
 
 // feed-service

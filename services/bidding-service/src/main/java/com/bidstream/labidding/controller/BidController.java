@@ -6,6 +6,7 @@ import com.bidstream.labidding.dto.PlaceBidRequest;
 import com.bidstream.labidding.model.Bid;
 import com.bidstream.labidding.repository.BidRepository;
 import com.bidstream.labidding.service.AuctionGrpcClient;
+import com.bidstream.labidding.service.WalletService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -22,11 +23,20 @@ public class BidController {
 
     private final AuctionGrpcClient grpcClient;
     private final BidRepository bidRepository;
+    private final WalletService walletService;
 
     @PostMapping("/{auctionId}")
     public BidResultDto bid(@PathVariable long auctionId,
                             @Valid @RequestBody PlaceBidRequest req,
                             @AuthenticationPrincipal String username) {
+        double bal = walletService.balance(username);
+        if (bal < req.amount()) {
+            bidRepository.save(Bid.builder()
+                    .auctionId(auctionId).bidderName(username).amount(req.amount())
+                    .outcome("REJECTED").build());
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, String.format(
+                    "Insufficient balance — you have $%.2f, your bid was $%.2f", bal, req.amount()));
+        }
         BidResult r = grpcClient.applyBid(auctionId, username, req.amount());
         bidRepository.save(Bid.builder()
                 .auctionId(auctionId).bidderName(username).amount(req.amount())

@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { getAuction, getEvents, placeBid, retract, type LiveAuction, type LiveEvent } from '../lib/liveClient'
+import { getAuction, getEvents, getWallet, placeBid, retract, type LiveAuction, type LiveEvent } from '../lib/liveClient'
 import { useAuth } from '../store/auth'
 import { Panel } from '../components/Panel'
 import { Button } from '../components/Button'
 import { AuctionStatusPill } from '../components/AuctionStatusPill'
-import { money } from '../lib/format'
+import { money, duration } from '../lib/format'
 
 function statusLine(a: LiveAuction): string {
-  if (a.status === 'SCHEDULED') return `Opens in ${a.secondsUntilStart ?? 0}s`
-  if (a.status === 'OPEN') return a.secondsLeft == null ? 'Open · waiting for first bid' : `Closing in ${a.secondsLeft}s if no higher bid`
+  if (a.status === 'SCHEDULED') return `Opens in ${duration(a.secondsUntilStart ?? 0)}`
+  if (a.status === 'OPEN') return a.secondsLeft == null ? 'Open · waiting for first bid' : `Closing in ${duration(a.secondsLeft)} if no higher bid`
   return 'Auction closed'
 }
 
@@ -32,6 +32,7 @@ export default function AuctionRoom() {
   const [amount, setAmount] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [balance, setBalance] = useState<number | null>(null)
   const sinceSeq = useRef(0)
   const touchedAmount = useRef(false)
   const feedRef = useRef<HTMLDivElement>(null)
@@ -66,6 +67,10 @@ export default function AuctionRoom() {
     feedRef.current?.scrollTo({ top: feedRef.current.scrollHeight })
   }, [events])
 
+  useEffect(() => {
+    getWallet().then((w) => setBalance(w.balance)).catch(() => { /* non-fatal */ })
+  }, [auctionId])
+
   async function onBid() {
     const amt = Number(amount)
     setError(null)
@@ -82,6 +87,7 @@ export default function AuctionRoom() {
       } else {
         touchedAmount.current = false
         setAmount(String(res.minNextBid))
+        getWallet().then((w) => setBalance(w.balance)).catch(() => {})
       }
       // Authoritative auction state refreshes on the next 1s poll.
     } catch (e) {
@@ -103,6 +109,7 @@ export default function AuctionRoom() {
   const isOpen = auction.status === 'OPEN'
   const isClosed = auction.status === 'CLOSED'
   const youLead = auction.currentHighBidder === username
+  const isOwner = auction.ownerName === username
 
   return (
     <div>
@@ -111,10 +118,18 @@ export default function AuctionRoom() {
       <header className="mb-5 flex items-start justify-between">
         <div>
           <h1 className="text-[22px] font-semibold">{auction.campaignName}</h1>
-          <p className="mt-1 text-[13px] text-muted">{statusLine(auction)}</p>
+          <p className="mt-1 text-[13px] text-muted">by {auction.ownerName ?? 'unknown'} · {statusLine(auction)}</p>
         </div>
         <AuctionStatusPill status={auction.status} />
       </header>
+
+      {auction.description && (
+        <div className="mb-[18px]">
+          <Panel title="About this auction">
+            <p className="whitespace-pre-line text-[13px] leading-relaxed text-muted">{auction.description}</p>
+          </Panel>
+        </div>
+      )}
 
       {isClosed && (
         <div className="mb-[18px] rounded-2xl border border-border bg-surface p-4 text-center shadow-elevated">
@@ -144,8 +159,14 @@ export default function AuctionRoom() {
             </div>
           </Panel>
 
-          {isOpen && (
-            <Panel title="Place your bid" note={`min next ${money(auction.minNextBid)}`}>
+          {isOpen && isOwner && (
+            <Panel title="Your auction">
+              <p className="text-[13px] text-muted">You published this auction — you can't bid on it.</p>
+            </Panel>
+          )}
+
+          {isOpen && !isOwner && (
+            <Panel title="Place your bid" note={`balance ${balance == null ? '—' : money(balance)} · min next ${money(auction.minNextBid)}`}>
               {youLead && <p className="mb-2 text-[12px] text-success">You are the highest bidder.</p>}
               <div className="flex items-end gap-2">
                 <label className="flex-1">
@@ -160,8 +181,11 @@ export default function AuctionRoom() {
                     onKeyDown={(e) => { if (e.key === 'Enter') onBid() }}
                   />
                 </label>
-                <Button onClick={onBid} disabled={busy}>{busy ? '…' : 'Place bid'}</Button>
+                <Button onClick={onBid} disabled={busy || (balance != null && Number(amount) > balance)}>{busy ? '…' : 'Place bid'}</Button>
               </div>
+              {balance != null && Number(amount) > balance && (
+                <p className="mt-2 text-[12px] text-danger">That's more than your balance ({money(balance)}).</p>
+              )}
               <div className="mt-2 flex items-center justify-between">
                 <span className="text-[11.5px] text-muted">Buy it now for {money(auction.buyNowPrice)} to win instantly</span>
                 <button onClick={onRetract} className="text-[12px] text-muted underline hover:text-text">I'm out</button>
