@@ -91,23 +91,33 @@ k8s-status:
 	kubectl get pods,svc,pvc -n bidstream
 
 ## ── Demo ──────────────────────────────────────────────────────────────
+## Circuit breaker lives in bidding-service (:8087), wrapping its gRPC call to
+## live-auction-service. For the full automated demo with metrics run:
+##     GW=http://localhost:8081 bash scripts/showcase-test.sh   (Phase 8)
 demo-cb:
-	@echo "=== Circuit Breaker Demo ==="
-	@echo "1. Sending healthy bid request..."
-	curl -s -X POST http://localhost:8080/api/bid-requests \
-	  -H "Content-Type: application/json" \
-	  -d '{"requestId":"req-demo-001","publisherId":"pub-1","adSlotId":"slot-1","country":"IN","device":"mobile","category":"sports"}' | python3 -m json.tool
+	@echo "=== Circuit Breaker Demo — live platform ==="
+	@echo "bidding-service (:8087) --gRPC--> live-auction-service (:9091), Resilience4j breaker 'auctionService'"
 	@echo ""
-	@echo "2. Stop budget service: docker compose stop budget-pacing-service"
-	@echo "3. Run: scripts/demo-circuit-breaker.sh"
+	@echo "Current breaker state:"
+	@curl -s http://localhost:8087/actuator/circuitbreakers | jq '.circuitBreakers.auctionService.state' 2>/dev/null || echo "  (bidding-service not reachable on :8087 — start the platform first)"
+	@echo ""
+	@echo "Fully automated demo (trips OPEN, restarts dependency, measures auto-recovery to CLOSED):"
+	@echo "    GW=http://localhost:8081 bash scripts/showcase-test.sh"
+	@echo ""
+	@echo "Manual steps:"
+	@echo "  1. Kill dependency:  kubectl scale deployment live-auction-service --replicas=0 -n bidstream"
+	@echo "                       (compose: docker compose stop live-auction-service)"
+	@echo "  2. POST /api/bids/<id> 5+ times  ->  HTTP 503 {\"status\":\"DEGRADED\"} (fast-fail)"
+	@echo "  3. Restore:          kubectl scale deployment live-auction-service --replicas=2 -n bidstream"
+	@echo "                       breaker auto-moves OPEN -> HALF_OPEN -> CLOSED (~30s + 3 probes)"
 
 demo-heal:
-	@echo "=== Kubernetes Self-Healing Demo ==="
-	@echo "Watching pods (open in separate terminal: kubectl get pods -n bidstream -w)"
-	@POD=$$(kubectl get pods -n bidstream -l app=auction-service -o jsonpath='{.items[0].metadata.name}'); \
+	@echo "=== Kubernetes Self-Healing Demo — live-auction-service ==="
+	@echo "Watch in another terminal: kubectl get pods -n bidstream -l app=live-auction-service -w"
+	@POD=$$(kubectl get pods -n bidstream -l app=live-auction-service -o jsonpath='{.items[0].metadata.name}'); \
 	echo "Deleting pod: $$POD"; \
 	kubectl delete pod $$POD -n bidstream; \
-	echo "Pod deleted. Kubernetes will recreate it automatically."
+	echo "Pod deleted. The ReplicaSet schedules a replacement immediately; the other replica keeps serving traffic."
 
 clean:
 	docker compose down -v --remove-orphans

@@ -1,3 +1,21 @@
+# =============================================================================
+# BidStream — Live Auction Platform (docker-compose)
+# -----------------------------------------------------------------------------
+# Brings up the CURRENT platform: 5 business services + API gateway, each with
+# its own PostgreSQL database, plus Kafka, Zookeeper and Redis.
+#
+#   docker compose up --build -d      # build + start everything
+#   docker compose ps                 # all should be healthy
+#   open http://localhost:8080        # API gateway (frontend proxies here)
+#
+# Run the React frontend separately:  cd frontend && npm run dev  (→ :5173)
+#
+# NOTE: local dev via ./start-dev.sh uses in-process H2 file DBs and runs the
+# gateway on :8081 (Jenkins occupies :8080). This compose file is the
+# production-like path: PostgreSQL per service, gateway on :8080.
+# The legacy RTB services (bid-request/auction/budget-pacing/impression) are no
+# longer part of this file — see git history if you need them.
+# =============================================================================
 services:
 
   # ── Message Broker ───────────────────────────────────────────────────
@@ -59,77 +77,96 @@ services:
     networks:
       - bidstream-net
 
-  # ── Databases ────────────────────────────────────────────────────────
-  bid-request-db:
+  # ── Databases (one PostgreSQL per service — no shared schema) ──────────
+  auth-db:
     image: postgres:16-alpine
-    container_name: bidstream-bid-request-db
+    container_name: bidstream-auth-db
     environment:
-      POSTGRES_DB: bid_request_db
-      POSTGRES_USER: bidstream
+      POSTGRES_DB: la_auth_db
+      POSTGRES_USER: ${DB_USERNAME:-bidstream}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bidstream_secret}
     ports:
       - "5432:5432"
     volumes:
-      - bid-request-db-data:/var/lib/postgresql/data
+      - auth-db-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U bidstream -d bid_request_db"]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-bidstream} -d la_auth_db"]
       interval: 10s
       timeout: 5s
       retries: 10
     networks:
       - bidstream-net
 
-  auction-db:
+  live-auction-db:
     image: postgres:16-alpine
-    container_name: bidstream-auction-db
+    container_name: bidstream-live-auction-db
     environment:
-      POSTGRES_DB: auction_db
-      POSTGRES_USER: bidstream
+      POSTGRES_DB: la_auction_db
+      POSTGRES_USER: ${DB_USERNAME:-bidstream}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bidstream_secret}
     ports:
       - "5433:5432"
     volumes:
-      - auction-db-data:/var/lib/postgresql/data
+      - live-auction-db-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U bidstream -d auction_db"]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-bidstream} -d la_auction_db"]
       interval: 10s
       timeout: 5s
       retries: 10
     networks:
       - bidstream-net
 
-  budget-db:
+  bids-db:
     image: postgres:16-alpine
-    container_name: bidstream-budget-db
+    container_name: bidstream-bids-db
     environment:
-      POSTGRES_DB: budget_db
-      POSTGRES_USER: bidstream
+      POSTGRES_DB: la_bids_db
+      POSTGRES_USER: ${DB_USERNAME:-bidstream}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bidstream_secret}
     ports:
       - "5434:5432"
     volumes:
-      - budget-db-data:/var/lib/postgresql/data
+      - bids-db-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U bidstream -d budget_db"]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-bidstream} -d la_bids_db"]
       interval: 10s
       timeout: 5s
       retries: 10
     networks:
       - bidstream-net
 
-  impression-db:
+  feed-db:
     image: postgres:16-alpine
-    container_name: bidstream-impression-db
+    container_name: bidstream-feed-db
     environment:
-      POSTGRES_DB: impression_db
-      POSTGRES_USER: bidstream
+      POSTGRES_DB: la_feed_db
+      POSTGRES_USER: ${DB_USERNAME:-bidstream}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bidstream_secret}
     ports:
       - "5435:5432"
     volumes:
-      - impression-db-data:/var/lib/postgresql/data
+      - feed-db-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U bidstream -d impression_db"]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-bidstream} -d la_feed_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - bidstream-net
+
+  notifications-db:
+    image: postgres:16-alpine
+    container_name: bidstream-notifications-db
+    environment:
+      POSTGRES_DB: la_notifications_db
+      POSTGRES_USER: ${DB_USERNAME:-bidstream}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bidstream_secret}
+    ports:
+      - "5436:5432"
+    volumes:
+      - notifications-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-bidstream} -d la_notifications_db"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -137,24 +174,24 @@ services:
       - bidstream-net
 
   # ── Application Services ─────────────────────────────────────────────
-  bid-request-service:
+  auth-service:
     build:
-      context: ./services/bid-request-service
+      context: ./services/auth-service
       dockerfile: Dockerfile
-    image: chaitanya11110/bid-request-service:1.0.0
-    container_name: bidstream-bid-request-service
+    image: bidstream/auth-service:1.0.0
+    container_name: bidstream-auth-service
     ports:
-      - "8001:8001"
+      - "8085:8085"
     environment:
-      BID_REQUEST_DB_URL: jdbc:postgresql://bid-request-db:5432/bid_request_db
-      DB_USERNAME: bidstream
+      LA_AUTH_DB_URL: jdbc:postgresql://auth-db:5432/la_auth_db
+      DB_USERNAME: ${DB_USERNAME:-bidstream}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-bidstream_secret}
-      AUCTION_SERVICE_URL: http://auction-service:8002
+      JWT_SECRET: ${JWT_SECRET:-bidstream-live-auction-dev-secret-change-me-32bytes!!}
     depends_on:
-      bid-request-db:
+      auth-db:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:8001/health || exit 1"]
+      test: ["CMD-SHELL", "curl -f http://localhost:8085/api/auth/health || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 5
@@ -162,56 +199,32 @@ services:
     networks:
       - bidstream-net
 
-  auction-service:
+  live-auction-service:
     build:
-      context: ./services/auction-service
+      context: ./services/live-auction-service
       dockerfile: Dockerfile
-    image: chaitanya11110/auction-service:1.0.0
-    container_name: bidstream-auction-service
+    image: bidstream/live-auction-service:1.0.0
+    container_name: bidstream-live-auction-service
     ports:
-      - "8002:8002"
+      - "8086:8086"
+      - "9091:9091"   # gRPC server (AuctionBidService)
     environment:
-      AUCTION_DB_URL: jdbc:postgresql://auction-db:5432/auction_db
-      DB_USERNAME: bidstream
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-bidstream_secret}
-      BUDGET_GRPC_ADDRESS: static://budget-pacing-service:9090
-      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      KAFKA_TOPIC_IMPRESSION_WON: bidstream.impression-won
-    depends_on:
-      auction-db:
-        condition: service_healthy
-      kafka:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:8002/health || exit 1"]
-      interval: 30s
-      timeout: 10s
-      retries: 5
-      start_period: 90s
-    networks:
-      - bidstream-net
-
-  budget-pacing-service:
-    build:
-      context: ./services/budget-pacing-service
-      dockerfile: Dockerfile
-    image: chaitanya11110/budget-pacing-service:1.0.0
-    container_name: bidstream-budget-pacing-service
-    ports:
-      - "8003:8003"
-      - "9090:9090"
-    environment:
-      BUDGET_DB_URL: jdbc:postgresql://budget-db:5432/budget_db
-      DB_USERNAME: bidstream
+      LA_AUCTION_DB_URL: jdbc:postgresql://live-auction-db:5432/la_auction_db
+      DB_USERNAME: ${DB_USERNAME:-bidstream}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-bidstream_secret}
       REDIS_URL: redis://redis:6379
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_TOPIC_AUCTION_EVENTS: la.auction-events
+      JWT_SECRET: ${JWT_SECRET:-bidstream-live-auction-dev-secret-change-me-32bytes!!}
     depends_on:
-      budget-db:
+      live-auction-db:
+        condition: service_healthy
+      kafka:
         condition: service_healthy
       redis:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:8003/health || exit 1"]
+      test: ["CMD-SHELL", "curl -f http://localhost:8086/api/live-auctions/health || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 5
@@ -219,27 +232,89 @@ services:
     networks:
       - bidstream-net
 
-  impression-service:
+  bidding-service:
     build:
-      context: ./services/impression-service
+      context: ./services/bidding-service
       dockerfile: Dockerfile
-    image: chaitanya11110/impression-service:1.0.0
-    container_name: bidstream-impression-service
+    image: bidstream/bidding-service:1.0.0
+    container_name: bidstream-bidding-service
     ports:
-      - "8004:8004"
+      - "8087:8087"
     environment:
-      IMPRESSION_DB_URL: jdbc:postgresql://impression-db:5432/impression_db
-      DB_USERNAME: bidstream
+      LA_BIDS_DB_URL: jdbc:postgresql://bids-db:5432/la_bids_db
+      DB_USERNAME: ${DB_USERNAME:-bidstream}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-bidstream_secret}
+      LA_AUCTION_GRPC_ADDRESS: static://live-auction-service:9091
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_TOPIC_AUCTION_EVENTS: la.auction-events
+      JWT_SECRET: ${JWT_SECRET:-bidstream-live-auction-dev-secret-change-me-32bytes!!}
+    depends_on:
+      bids-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      live-auction-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8087/api/bids/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 90s
+    networks:
+      - bidstream-net
+
+  feed-service:
+    build:
+      context: ./services/feed-service
+      dockerfile: Dockerfile
+    image: bidstream/feed-service:1.0.0
+    container_name: bidstream-feed-service
+    ports:
+      - "8088:8088"
+    environment:
+      LA_FEED_DB_URL: jdbc:postgresql://feed-db:5432/la_feed_db
+      DB_USERNAME: ${DB_USERNAME:-bidstream}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-bidstream_secret}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      KAFKA_TOPIC_IMPRESSION_WON: bidstream.impression-won
+      KAFKA_TOPIC_AUCTION_EVENTS: la.auction-events
+      JWT_SECRET: ${JWT_SECRET:-bidstream-live-auction-dev-secret-change-me-32bytes!!}
     depends_on:
-      impression-db:
+      feed-db:
         condition: service_healthy
       kafka:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:8004/health || exit 1"]
+      test: ["CMD-SHELL", "curl -f http://localhost:8088/api/feed/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 90s
+    networks:
+      - bidstream-net
+
+  notification-service:
+    build:
+      context: ./services/notification-service
+      dockerfile: Dockerfile
+    image: bidstream/notification-service:1.0.0
+    container_name: bidstream-notification-service
+    ports:
+      - "8089:8089"
+    environment:
+      LA_NOTIFICATIONS_DB_URL: jdbc:postgresql://notifications-db:5432/la_notifications_db
+      DB_USERNAME: ${DB_USERNAME:-bidstream}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-bidstream_secret}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_TOPIC_AUCTION_EVENTS: la.auction-events
+      JWT_SECRET: ${JWT_SECRET:-bidstream-live-auction-dev-secret-change-me-32bytes!!}
+    depends_on:
+      notifications-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8089/api/notifications/health || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 5
@@ -251,23 +326,29 @@ services:
     build:
       context: ./services/api-gateway
       dockerfile: Dockerfile
-    image: chaitanya11110/api-gateway:1.0.0
+    image: bidstream/api-gateway:1.0.0
     container_name: bidstream-api-gateway
     ports:
       - "8080:8080"
     environment:
-      BID_REQUEST_SERVICE_URL: http://bid-request-service:8001
-      AUCTION_SERVICE_URL: http://auction-service:8002
-      BUDGET_SERVICE_URL: http://budget-pacing-service:8003
-      IMPRESSION_SERVICE_URL: http://impression-service:8004
+      REDIS_URL: redis://redis:6379
+      LA_AUTH_SERVICE_URL: http://auth-service:8085
+      LA_AUCTION_SERVICE_URL: http://live-auction-service:8086
+      LA_BIDDING_SERVICE_URL: http://bidding-service:8087
+      LA_FEED_SERVICE_URL: http://feed-service:8088
+      LA_NOTIFICATIONS_SERVICE_URL: http://notification-service:8089
     depends_on:
-      bid-request-service:
+      auth-service:
         condition: service_healthy
-      auction-service:
+      live-auction-service:
         condition: service_healthy
-      budget-pacing-service:
+      bidding-service:
         condition: service_healthy
-      impression-service:
+      feed-service:
+        condition: service_healthy
+      notification-service:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "curl -f http://localhost:8080/actuator/health || exit 1"]
@@ -284,8 +365,9 @@ networks:
     name: bidstream-net
 
 volumes:
-  bid-request-db-data:
-  auction-db-data:
-  budget-db-data:
-  impression-db-data:
+  auth-db-data:
+  live-auction-db-data:
+  bids-db-data:
+  feed-db-data:
+  notifications-db-data:
   redis-data:

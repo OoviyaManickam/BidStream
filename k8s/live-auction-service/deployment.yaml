@@ -1,0 +1,57 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: live-auction-service
+  namespace: bidstream
+  labels:
+    app: live-auction-service
+spec:
+  # 2 replicas — used for the Kubernetes self-healing demonstration (README).
+  # Deleting one pod still leaves one serving while the ReplicaSet schedules a
+  # replacement. Auction state consistency across replicas is protected by JPA
+  # @Version optimistic locking on the shared PostgreSQL database.
+  replicas: 2
+  selector:
+    matchLabels:
+      app: live-auction-service
+  template:
+    metadata:
+      labels:
+        app: live-auction-service
+    spec:
+      containers:
+        - name: live-auction-service
+          image: bidstream/live-auction-service:1.0.0
+          ports:
+            - name: http
+              containerPort: 8086
+            - name: grpc
+              containerPort: 9091
+          envFrom:
+            - configMapRef:
+                name: bidstream-config
+            - secretRef:
+                name: bidstream-secret
+          livenessProbe:
+            httpGet:
+              path: /api/live-auctions/health
+              port: 8086
+            initialDelaySeconds: 90
+            periodSeconds: 30
+            failureThreshold: 3
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /api/live-auctions/health
+              port: 8086
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            failureThreshold: 3
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "512Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"

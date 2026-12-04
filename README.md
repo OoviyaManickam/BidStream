@@ -10,7 +10,7 @@
 
 **Single Responsibility + Event Fan-out with Independent Fault Isolation**
 
-Each service owns exactly one business capability and one database. No service reads another service's database directly. The `live-auction-service` is the single source of truth for auction state — it publishes one Kafka event per state change and has no knowledge of downstream consumers. Two independent consumer groups (`la-feed-group`, `la-notification-group`) consume the same topic for completely different purposes — adding a third consumer requires zero changes to the auction service. Failures are isolated per service: if `live-auction-service` is down, the circuit breaker in `bidding-service` returns a fast 503 instead of hanging, and the remaining services stay healthy.
+Each service owns exactly one business capability and one database. No service reads another service's database directly. The `live-auction-service` is the single source of truth for auction state — it publishes one Kafka event per state change and has no knowledge of downstream consumers. **Three** independent consumer groups (`la-feed-group`, `la-notification-group`, `la-wallet-group`) consume the same topic for completely different purposes — the live event feed, user notifications, and winner wallet debits respectively — so adding a fourth consumer would require zero changes to the auction service. Failures are isolated per service: if `live-auction-service` is down, the circuit breaker in `bidding-service` returns a fast 503 instead of hanging, and the remaining services stay healthy.
 
 ---
 
@@ -39,7 +39,7 @@ graph TB
     end
 
     subgraph "bidding-service :8087 — 2 replicas"
-        BID["Validate bids\ngRPC client → auction\nResilienc4j Circuit Breaker\nAudit log\nOwns: la_bids_db"]
+        BID["Validate bids\ngRPC client → auction\nResilience4j Circuit Breaker\nWallet: balance / top-up / debit-on-win\nKafka consumer la-wallet-group\nAudit log\nOwns: la_bids_db"]
     end
 
     subgraph "feed-service :8088 — 2 replicas"
@@ -55,6 +55,7 @@ graph TB
 
     K -->|"consumer group la-feed-group"| FEED
     K -->|"consumer group la-notification-group"| NOTIF
+    K -->|"consumer group la-wallet-group\ndebit winner on close"| BID
 
     AUC <-->|"read-through cache\nkey la:auction:*"| R[(Redis)]
     GW <-->|"token bucket\nper user/IP"| R
@@ -76,7 +77,7 @@ graph TB
 |---|---------|------|---------------|----------------|
 | 1 | **auth-service** | 8085 | Register/login, issue HS384 JWT tokens, BCrypt passwords | PostgreSQL `la_auth_db` |
 | 2 | **live-auction-service** | 8086 REST + 9091 gRPC | Publish auctions, apply bids (optimistic locking), lifecycle scheduler, Redis cache, Kafka producer | PostgreSQL `la_auction_db` + Redis |
-| 3 | **bidding-service** | 8087 | Validate bids, call auction via gRPC + circuit breaker, persist audit log | PostgreSQL `la_bids_db` |
+| 3 | **bidding-service** | 8087 | Validate bids, call auction via gRPC + circuit breaker, persist audit log, **user wallet** (balance / top-up, idempotent debit-on-win via `la-wallet-group`) | PostgreSQL `la_bids_db` |
 | 4 | **feed-service** | 8088 | Kafka consumer (`la-feed-group`), live event feed per auction, bid history per user | PostgreSQL `la_feed_db` |
 | 5 | **notification-service** | 8089 | Kafka consumer (`la-notification-group`), OUTBID/WON/BID_ACCEPTED alerts per user, idempotent dedup | PostgreSQL `la_notifications_db` |
 | – | **api-gateway** | 8080 | Route all traffic, Redis token-bucket rate limiter on `/api/bids` (5 req/s, burst 10) | – |
@@ -93,6 +94,7 @@ graph TB
 | live-auction-service → Kafka | Kafka publish `la.auction-events` | **Asynchronous** | Auction doesn't need to wait for feed/notification; decoupled fan-out | Event queued in Kafka; consumers retry; no auction delay |
 | feed-service ← Kafka | Kafka consume `la-feed-group` | **Asynchronous, manual ack** | At-least-once delivery; idempotent via event ID unique constraint | Message redelivered; duplicate silently skipped |
 | notification-service ← Kafka | Kafka consume `la-notification-group` | **Asynchronous, manual ack** | Same topic, independent consumer group; zero changes to auction service | Message redelivered; duplicate skipped via `source_event_id` |
+| bidding-service ← Kafka | Kafka consume `la-wallet-group` | **Asynchronous, manual ack** | Third independent consumer group on the same topic; debits the winner's wallet when an auction closes | Message redelivered; idempotent debit keyed on `eventId` (`auctionId:seq`) |
 | live-auction-service ↔ Redis | Cache GET/SET | Synchronous | Low-latency auction listing reads; short TTL, invalidated on state change | Cache miss → DB fallback |
 | Gateway ↔ Redis | Rate limiter token bucket | Synchronous | Prevents bid spam per user at the edge without touching service code | Rate limit enforced; excess requests get HTTP 429 |
 
@@ -104,8 +106,51 @@ graph TB
 |-----------|------|------|
 | **API Gateway** | Spring Cloud Gateway (reactive WebFlux) | Single entry point; routes 5 path prefixes; Redis token-bucket rate limiter on `/api/bids` (5 req/s, burst 10); JWT not re-verified here — each service validates independently |
 | **Service Discovery** | Kubernetes DNS | Services address each other by name (`live-auction-service:9091`, `auth-service:8085`); no hardcoded IPs; K8s automatically updates endpoints when pods restart |
-| **Message Queue** | Apache Kafka topic `la.auction-events` | Decouples live-auction-service from feed and notification services; two independent consumer groups fan-out from one topic; manual ack + idempotent dedup ensures at-least-once with no duplicates |
+| **Message Queue** | Apache Kafka topic `la.auction-events` | Decouples live-auction-service from feed, notification and wallet services; three independent consumer groups fan out from one topic; manual ack + idempotent dedup ensures at-least-once with no duplicates |
 | **Circuit Breaker** | Resilience4j (in bidding-service) | Wraps gRPC call to live-auction-service; trips after 5 failures, returns fast 503 DEGRADED fallback; auto-recovers after half-open probe succeeds; prevents cascading failure |
+
+---
+
+## Running the Platform
+
+Three ways to run, from lightest to production-like:
+
+### 1. Local dev — no Docker (`start-dev.sh`)
+
+Runs all six services as local JVM processes backed by in-process **H2 file databases** (data under `services/*/data/`). Fastest inner loop; requires a local JDK 21 plus Kafka and Redis running locally.
+
+```bash
+./start-dev.sh                 # boots all 6 services (logs in .dev-logs/)
+cd frontend && npm run dev     # → http://localhost:5173
+```
+
+> In this mode the API gateway runs on **:8081** (Jenkins commonly holds :8080); `frontend/vite.config.ts` proxies `/api` there.
+
+### 2. Docker Compose — production-like
+
+Each service gets its own **PostgreSQL** container, plus Kafka, Zookeeper and Redis. Gateway on **:8080**.
+
+```bash
+cp -n .env.example .env
+docker compose up --build -d   # ~5 min on first build
+docker compose ps              # wait until every service is "healthy"
+open http://localhost:8080
+```
+
+### 3. Kubernetes — see the next section.
+
+---
+
+## Testing & Showcase
+
+`scripts/showcase-test.sh` is a self-contained harness that exercises **every service and resilience feature** against a running deployment and writes a metrics report to [`docs/TEST_REPORT.md`](docs/TEST_REPORT.md). It covers auth/JWT, wallet, the REST→gRPC bid path, Kafka fan-out across all three consumer groups, concurrency control, buy-now auto-close, gateway rate limiting, and the **self-healing circuit breaker** — it stops `live-auction-service`, drives the breaker OPEN, restarts the service, and measures the automatic OPEN→HALF_OPEN→CLOSED recovery.
+
+```bash
+# GW defaults to http://localhost:8081 (local dev); use :8080 for compose/k8s
+GW=http://localhost:8081 bash scripts/showcase-test.sh
+```
+
+Representative measured results (one local run): end-to-end bid **~20–100 ms**, Kafka feed lag **~70 ms**, notification lag **~120 ms**, the breaker trips after **5** failed calls and auto-recovers to CLOSED **~25 s** after the dependency returns. See the report for the full table.
 
 ---
 
@@ -210,9 +255,9 @@ Readiness probes on `/api/live-auctions/health` gate traffic — the new pod rec
 **Trade-off:** Requires proto compilation at build time (`protobuf-maven-plugin`). External callers via the gateway still use REST.
 
 ### ADR-2: Kafka fan-out for feed and notifications
-**Decision:** Use a single Kafka topic (`la.auction-events`) with two independent consumer groups for feed and notifications.  
-**Rationale:** `live-auction-service` does not need to know about either consumer. Adding `notification-service` required zero changes to the auction service — only a new consumer group. Manual acknowledgement + `source_event_id` unique constraint provides at-least-once delivery with idempotent dedup on both consumers.  
-**Trade-off:** Eventual consistency — the feed and notification databases lag slightly behind real-time auction state.
+**Decision:** Use a single Kafka topic (`la.auction-events`) with three independent consumer groups — feed, notifications, and wallet.  
+**Rationale:** `live-auction-service` does not need to know about any consumer. Adding `notification-service` (and later the `la-wallet-group` consumer inside `bidding-service` that debits the winner on close) required zero changes to the auction service — only a new consumer group. Manual acknowledgement + `source_event_id` / `eventId` unique constraints provide at-least-once delivery with idempotent dedup on every consumer.  
+**Trade-off:** Eventual consistency — the feed, notification and wallet databases lag slightly behind real-time auction state.
 
 ### ADR-3: `@Version` optimistic locking on Auction entity
 **Decision:** Use JPA `@Version` on `Auction` instead of a database row lock.  
@@ -244,7 +289,7 @@ BidStream/
 │   ├── feed-service/            # Spring Boot + Kafka consumer, port 8088
 │   ├── notification-service/    # Spring Boot + Kafka consumer, port 8089
 │   └── api-gateway/             # Spring Cloud Gateway + Redis rate limiter, port 8080
-├── frontend/                    # React 18 + Vite + TypeScript + Zustand
+├── frontend/                    # React 19 + Vite + TypeScript + Zustand
 │   └── src/
 │       ├── components/          # SidebarNav (notification bell), AuctionRoom, etc.
 │       └── lib/liveClient.ts    # API client for all 5 services via gateway
@@ -261,7 +306,10 @@ BidStream/
 │   ├── postgres/                # StatefulSets for 5 isolated DBs
 │   ├── redis/
 │   └── kafka/
-├── docker-compose.yml
+├── docker-compose.yml           # live platform: 5 services + gateway on PostgreSQL
 ├── Makefile                     # docker-build-la, push-la, k8s-deploy targets
+├── start-dev.sh                 # local dev: run all 6 services on H2 (gateway :8081)
+├── scripts/showcase-test.sh     # end-to-end feature + resilience test harness
+├── docs/TEST_REPORT.md          # generated metrics report
 └── .env.example
 ```
