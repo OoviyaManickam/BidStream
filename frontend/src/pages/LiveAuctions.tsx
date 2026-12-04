@@ -9,18 +9,32 @@ import { StatusPill } from '../components/StatusPill'
 import { EmptyState } from '../components/EmptyState'
 import { money, duration } from '../lib/format'
 
-function timing(a: LiveAuction): string {
-  if (a.status === 'SCHEDULED') return `opens in ${duration(a.secondsUntilStart ?? 0)}`
-  if (a.status === 'OPEN') return a.secondsLeft == null ? 'waiting for first bid' : `closes in ${duration(a.secondsLeft)}`
-  return a.winnerName ? `won by ${a.winnerName}` : 'closed — no winner'
+function Countdown({ a }: { a: LiveAuction }) {
+  if (a.status === 'CLOSED') {
+    return <span className="text-[11.5px] text-muted">{a.winnerName ? `won by ${a.winnerName}` : 'no winner'}</span>
+  }
+  const scheduled = a.status === 'SCHEDULED'
+  const secs = scheduled ? a.secondsUntilStart : a.secondsLeft
+  if (secs == null) return <span className="text-[11.5px] italic text-muted">waiting for first bid</span>
+  const urgent = !scheduled && secs <= 60
+  const clockColor = urgent ? 'text-danger' : scheduled ? 'text-muted' : 'text-accent'
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-md border border-border bg-bg px-2 py-1">
+      <span className="text-[9px] font-semibold uppercase tracking-wider text-muted">{scheduled ? 'opens' : 'closes'}</span>
+      <span className={`font-mono text-[13px] font-semibold tabular-nums tracking-wider ${clockColor}`}>{duration(secs)}</span>
+    </span>
+  )
 }
 
 function AuctionCard({ a, onEnter }: { a: LiveAuction; onEnter: (id: number) => void }) {
   return (
-    <Panel title={a.campaignName} note={`by ${a.ownerName ?? 'unknown'} · ${timing(a)}`}>
-      <div className="mb-3 flex items-center gap-2">
-        <AuctionStatusPill status={a.status} />
-        {a.status === 'CLOSED' && a.winnerName && <StatusPill status="WON" />}
+    <Panel title={a.campaignName} note={`by ${a.ownerName ?? 'unknown'}`}>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <AuctionStatusPill status={a.status} />
+          {a.status === 'CLOSED' && a.winnerName && <StatusPill status="WON" />}
+        </div>
+        <Countdown a={a} />
       </div>
       <div className="space-y-1.5 text-[12.5px]">
         <div className="flex justify-between">
