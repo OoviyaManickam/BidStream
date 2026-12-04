@@ -1,0 +1,37 @@
+server:
+  port: 8088
+
+spring:
+  application:
+    name: feed-service
+  datasource:
+    url: ${LA_FEED_DB_URL:jdbc:h2:file:./data/lafeed}
+    username: ${DB_USERNAME:sa}
+    password: ${DB_PASSWORD:}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+
+kafka:
+  topic:
+    auction-events: ${KAFKA_TOPIC_AUCTION_EVENTS:la.auction-events}
+
+security:
+  jwt:
+    secret: ${JWT_SECRET:bidstream-live-auction-dev-secret-change-me-32bytes!!}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: always
+
+logging:
+  level:
+    com.bidstream: INFO

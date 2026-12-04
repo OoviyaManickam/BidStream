@@ -1,0 +1,66 @@
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: live-auction-db
+  namespace: bidstream
+spec:
+  serviceName: live-auction-db-service
+  replicas: 1
+  selector:
+    matchLabels:
+      app: live-auction-db
+  template:
+    metadata:
+      labels:
+        app: live-auction-db
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              value: la_auction_db
+            - name: POSTGRES_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: bidstream-config
+                  key: DB_USERNAME
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: bidstream-secret
+                  key: DB_PASSWORD
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: live-auction-db-service
+  namespace: bidstream
+spec:
+  selector:
+    app: live-auction-db
+  ports:
+    - port: 5432
+      targetPort: 5432
+  type: ClusterIP

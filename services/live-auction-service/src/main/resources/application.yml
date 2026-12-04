@@ -1,0 +1,50 @@
+server:
+  port: 8086
+
+spring:
+  application:
+    name: live-auction-service
+  datasource:
+    url: ${LA_AUCTION_DB_URL:jdbc:h2:file:./data/laauction}
+    username: ${DB_USERNAME:sa}
+    password: ${DB_PASSWORD:}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      properties:
+        spring.json.add.type.headers: false
+  data:
+    redis:
+      url: ${REDIS_URL:redis://localhost:6379}
+      timeout: 2000ms
+
+grpc:
+  server:
+    port: ${LA_AUCTION_GRPC_PORT:9091}
+
+kafka:
+  topic:
+    auction-events: ${KAFKA_TOPIC_AUCTION_EVENTS:la.auction-events}
+
+security:
+  jwt:
+    secret: ${JWT_SECRET:bidstream-live-auction-dev-secret-change-me-32bytes!!}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: always
+
+logging:
+  level:
+    com.bidstream: INFO
