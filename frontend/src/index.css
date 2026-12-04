@@ -4,6 +4,7 @@
 
 :root,
 [data-theme='dark'] {
+  color-scheme: dark;
   --bg: #1a1d24;
   --surface: #23272f;
   --sidebar: #1e222a;
@@ -19,6 +20,7 @@
 }
 
 [data-theme='light'] {
+  color-scheme: light;
   --bg: #f6f8fa;
   --surface: #ffffff;
   --sidebar: #ffffff;
@@ -39,6 +41,16 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: 'Poppins', system-ui, sans-serif;
+}
+
+/* Native date/time picker icon: keep it clickable and clearly visible in both themes
+   (color-scheme above makes the browser paint it to match the theme). */
+input[type='datetime-local']::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.9;
+}
+input[type='datetime-local']::-webkit-calendar-picker-indicator:hover {
+  opacity: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {
