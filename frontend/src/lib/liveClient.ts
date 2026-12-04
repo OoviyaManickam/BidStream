@@ -43,6 +43,10 @@ export interface History {
   wins: { auctionId: number; campaignName: string; amount: number }[]
 }
 
+export interface Wallet {
+  balance: number
+}
+
 export interface UserNotification {
   id: number
   username: string
@@ -123,6 +127,14 @@ export function placeBid(id: number, amount: number) {
 }
 export function retract(id: number) {
   return api<BidResult>(`/bids/${id}/retract`, { method: 'POST' })
+}
+
+// wallet (bidding-service)
+export function getWallet() {
+  return api<Wallet>('/wallet')
+}
+export function addFunds(amount: number) {
+  return api<Wallet>('/wallet/topup', { method: 'POST', body: JSON.stringify({ amount }) })
 }
 
 // feed-service
