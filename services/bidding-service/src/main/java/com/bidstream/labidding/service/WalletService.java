@@ -19,7 +19,6 @@ public class WalletService {
     private final WalletRepository wallets;
     private final WalletDebitRepository debits;
 
-    @Transactional
     public Wallet getOrCreate(String username) {
         return wallets.findById(username).orElseGet(() ->
                 wallets.save(Wallet.builder().username(username).balance(STARTING_BALANCE).build()));
