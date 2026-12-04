@@ -25,13 +25,15 @@ public class DataSeeder implements ApplicationRunner {
         }
         Instant now = Instant.now();
         auctionRepository.save(Auction.builder()
-                .campaignName("Nike Sports — Homepage Takeover").status("OPEN").startTime(now)
+                .campaignName("Nike Sports — Homepage Takeover").ownerName("nike_media")
+                .status("OPEN").startTime(now)
                 .startingPrice(50.0).minIncrement(5.0).buyNowPrice(200.0).antiSnipeSeconds(30)
-                .currentHighAmount(0.0).eventSeq(0L).build());
+                .currentHighAmount(0.0).endTime(now.plusSeconds(3600)).eventSeq(0L).build());
         auctionRepository.save(Auction.builder()
-                .campaignName("ESPN Premium — Live Scoreboard").status("SCHEDULED").startTime(now.plusSeconds(45))
+                .campaignName("ESPN Premium — Live Scoreboard").ownerName("espn_ads")
+                .status("SCHEDULED").startTime(now.plusSeconds(45))
                 .startingPrice(100.0).minIncrement(10.0).buyNowPrice(500.0).antiSnipeSeconds(30)
-                .currentHighAmount(0.0).eventSeq(0L).build());
+                .currentHighAmount(0.0).endTime(now.plusSeconds(45 + 3600)).eventSeq(0L).build());
         log.info("Seeded {} live auctions.", auctionRepository.count());
     }
 }
