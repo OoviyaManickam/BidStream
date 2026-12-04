@@ -103,6 +103,7 @@ export default function AuctionRoom() {
   const isOpen = auction.status === 'OPEN'
   const isClosed = auction.status === 'CLOSED'
   const youLead = auction.currentHighBidder === username
+  const isOwner = auction.ownerName === username
 
   return (
     <div>
@@ -111,7 +112,7 @@ export default function AuctionRoom() {
       <header className="mb-5 flex items-start justify-between">
         <div>
           <h1 className="text-[22px] font-semibold">{auction.campaignName}</h1>
-          <p className="mt-1 text-[13px] text-muted">{statusLine(auction)}</p>
+          <p className="mt-1 text-[13px] text-muted">by {auction.ownerName ?? 'unknown'} · {statusLine(auction)}</p>
         </div>
         <AuctionStatusPill status={auction.status} />
       </header>
@@ -144,7 +145,13 @@ export default function AuctionRoom() {
             </div>
           </Panel>
 
-          {isOpen && (
+          {isOpen && isOwner && (
+            <Panel title="Your auction">
+              <p className="text-[13px] text-muted">You published this auction — you can't bid on it.</p>
+            </Panel>
+          )}
+
+          {isOpen && !isOwner && (
             <Panel title="Place your bid" note={`min next ${money(auction.minNextBid)}`}>
               {youLead && <p className="mb-2 text-[12px] text-success">You are the highest bidder.</p>}
               <div className="flex items-end gap-2">
