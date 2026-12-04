@@ -37,6 +37,11 @@ export default function AuctionRoom() {
   const feedRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
+    setEvents([])
+    sinceSeq.current = 0
+  }, [auctionId])
+
+  useEffect(() => {
     let alive = true
     const poll = async () => {
       try {
@@ -173,7 +178,7 @@ export default function AuctionRoom() {
               <p className="text-[12.5px] text-muted">No activity yet.</p>
             ) : (
               events.map((e) => (
-                <div key={e.seq} className="flex items-center justify-between border-b border-border/40 py-1.5 last:border-0">
+                <div key={`${auctionId}-${e.seq}`} className="flex items-center justify-between border-b border-border/40 py-1.5 last:border-0">
                   <span className={`text-[12.5px] ${KIND_COLOR[e.kind] ?? 'text-text'}`}>{e.message}</span>
                   <span className="ml-3 shrink-0 font-mono text-[10.5px] text-muted">
                     {new Date(e.createdAt).toLocaleTimeString()}
