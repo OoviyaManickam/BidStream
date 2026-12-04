@@ -27,15 +27,15 @@ spring:
           predicates:
             - Path=/api/impressions/**
         # ---- Live Auction platform (4 services) ----
-        - id: la-auth-service
+        - id: auth-service
           uri: ${LA_AUTH_SERVICE_URL:http://localhost:8085}
           predicates:
             - Path=/api/auth/**
-        - id: la-auction-service
+        - id: live-auction-service
           uri: ${LA_AUCTION_SERVICE_URL:http://localhost:8086}
           predicates:
             - Path=/api/live-auctions/**
-        - id: la-bidding-service
+        - id: bidding-service
           uri: ${LA_BIDDING_SERVICE_URL:http://localhost:8087}
           predicates:
             - Path=/api/bids/**
@@ -47,10 +47,14 @@ spring:
                 redis-rate-limiter.burstCapacity: 10
                 redis-rate-limiter.requestedTokens: 1
                 key-resolver: "#{@userKeyResolver}"
-        - id: la-feed-service
+        - id: feed-service
           uri: ${LA_FEED_SERVICE_URL:http://localhost:8088}
           predicates:
             - Path=/api/feed/**
+        - id: notification-service
+          uri: ${LA_NOTIFICATIONS_SERVICE_URL:http://localhost:8089}
+          predicates:
+            - Path=/api/notifications/**
       default-filters:
         - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials
 

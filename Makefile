@@ -28,10 +28,11 @@ logs:
 ## Docker builds use eclipse-temurin:17 internally, so they are unaffected by
 ## a newer local JDK. Builds the 4 new services + the updated gateway.
 docker-build-la:
-	docker build -t $(DOCKER_USERNAME)/la-auth-service:1.0.0 services/la-auth-service
-	docker build -t $(DOCKER_USERNAME)/la-auction-service:1.0.0 services/la-auction-service
-	docker build -t $(DOCKER_USERNAME)/la-bidding-service:1.0.0 services/la-bidding-service
-	docker build -t $(DOCKER_USERNAME)/la-feed-service:1.0.0 services/la-feed-service
+	docker build -t $(DOCKER_USERNAME)/auth-service:1.0.0 services/auth-service
+	docker build -t $(DOCKER_USERNAME)/live-auction-service:1.0.0 services/live-auction-service
+	docker build -t $(DOCKER_USERNAME)/bidding-service:1.0.0 services/bidding-service
+	docker build -t $(DOCKER_USERNAME)/feed-service:1.0.0 services/feed-service
+	docker build -t $(DOCKER_USERNAME)/notification-service:1.0.0 services/notification-service
 	docker build -t $(DOCKER_USERNAME)/api-gateway:1.0.0 services/api-gateway
 	@echo "Live-auction images built."
 
@@ -42,10 +43,21 @@ push:
 	docker push $(DOCKER_USERNAME)/budget-pacing-service:1.0.0
 	docker push $(DOCKER_USERNAME)/impression-service:1.0.0
 	docker push $(DOCKER_USERNAME)/api-gateway:1.0.0
-	docker push $(DOCKER_USERNAME)/la-auth-service:1.0.0
-	docker push $(DOCKER_USERNAME)/la-auction-service:1.0.0
-	docker push $(DOCKER_USERNAME)/la-bidding-service:1.0.0
-	docker push $(DOCKER_USERNAME)/la-feed-service:1.0.0
+	docker push $(DOCKER_USERNAME)/auth-service:1.0.0
+	docker push $(DOCKER_USERNAME)/live-auction-service:1.0.0
+	docker push $(DOCKER_USERNAME)/bidding-service:1.0.0
+	docker push $(DOCKER_USERNAME)/feed-service:1.0.0
+	docker push $(DOCKER_USERNAME)/notification-service:1.0.0
+
+## Push only the live-auction platform (5 services + gateway)
+push-la:
+	docker push $(DOCKER_USERNAME)/auth-service:1.0.0
+	docker push $(DOCKER_USERNAME)/live-auction-service:1.0.0
+	docker push $(DOCKER_USERNAME)/bidding-service:1.0.0
+	docker push $(DOCKER_USERNAME)/feed-service:1.0.0
+	docker push $(DOCKER_USERNAME)/notification-service:1.0.0
+	docker push $(DOCKER_USERNAME)/api-gateway:1.0.0
+	@echo "Live-auction images pushed."
 
 build-push: up push
 
@@ -63,10 +75,11 @@ k8s-deploy:
 	kubectl apply -f k8s/budget-pacing-service/
 	kubectl apply -f k8s/impression-service/
 	kubectl apply -f k8s/auction-service/
-	kubectl apply -f k8s/la-auth-service/
-	kubectl apply -f k8s/la-auction-service/
-	kubectl apply -f k8s/la-bidding-service/
-	kubectl apply -f k8s/la-feed-service/
+	kubectl apply -f k8s/auth-service/
+	kubectl apply -f k8s/live-auction-service/
+	kubectl apply -f k8s/bidding-service/
+	kubectl apply -f k8s/feed-service/
+	kubectl apply -f k8s/notification-service/
 	kubectl apply -f k8s/api-gateway/
 	@echo "Deployment complete. Run: kubectl get pods -n bidstream"
 

@@ -41,6 +41,17 @@ export interface History {
   wins: { auctionId: number; campaignName: string; amount: number }[]
 }
 
+export interface UserNotification {
+  id: number
+  username: string
+  auctionId: number
+  auctionName: string
+  type: 'OUTBID' | 'WON' | 'BID_ACCEPTED' | 'AUCTION_CLOSED'
+  message: string
+  read: boolean
+  createdAt: string
+}
+
 export interface PublishAuctionInput {
   campaignName: string
   startingPrice: number
@@ -116,4 +127,18 @@ export function getEvents(id: number, sinceSeq: number) {
 }
 export function getHistory() {
   return api<History>('/feed/me/history')
+}
+
+// notification-service
+export function getNotifications() {
+  return api<UserNotification[]>('/notifications')
+}
+export function getUnreadCount() {
+  return api<{ count: number }>('/notifications/unread-count')
+}
+export function markNotificationRead(id: number) {
+  return api<void>(`/notifications/${id}/read`, { method: 'PUT' })
+}
+export function markAllNotificationsRead() {
+  return api<void>('/notifications/read-all', { method: 'PUT' })
 }
