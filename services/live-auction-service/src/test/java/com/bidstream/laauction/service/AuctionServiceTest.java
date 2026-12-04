@@ -96,7 +96,7 @@ class AuctionServiceTest {
 
         assertThatThrownBy(() -> service.publish(req, "alice"))
                 .isInstanceOf(ResponseStatusException.class)
-                .hasMessageContaining("end");
+                .hasMessageContaining("endAt");
     }
 
     @Test
@@ -110,5 +110,38 @@ class AuctionServiceTest {
         service.tick();
 
         assertThat(a.getStatus()).isEqualTo("CLOSED");
+    }
+
+    @Test
+    void ownerCannotRetractOnOwnAuction() {
+        Auction a = openAuction("alice");
+        when(repo.findById(1L)).thenReturn(Optional.of(a));
+
+        AuctionService.BidOutcome o = service.retract(1L, "alice");
+
+        assertThat(o.accepted()).isFalse();
+        assertThat(o.reason()).contains("your own auction");
+    }
+
+    @Test
+    void softCloseIsCappedAtEndTime() {
+        Auction a = openAuction("alice");
+        a.setEndTime(Instant.now().plusSeconds(5));   // 5s hard end
+        a.setAntiSnipeSeconds(60);                    // anti-snipe would push 60s out
+        when(repo.findById(1L)).thenReturn(Optional.of(a));
+
+        service.applyBid(1L, "bob", 100.0);
+
+        assertThat(a.getSettleDeadline()).isBeforeOrEqualTo(a.getEndTime());
+    }
+
+    @Test
+    void toViewShowsEndTimeCountdownBeforeFirstBid() {
+        Auction a = openAuction("alice");
+        a.setSettleDeadline(null);  // no bids yet
+
+        AuctionView v = service.toView(a);
+
+        assertThat(v.secondsLeft()).isNotNull().isPositive();
     }
 }
