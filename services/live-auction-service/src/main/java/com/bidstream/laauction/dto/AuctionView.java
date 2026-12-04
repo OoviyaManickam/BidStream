@@ -3,6 +3,7 @@ package com.bidstream.laauction.dto;
 public record AuctionView(
         Long id,
         String campaignName,
+        String ownerName,
         String status,
         double startingPrice,
         double minIncrement,

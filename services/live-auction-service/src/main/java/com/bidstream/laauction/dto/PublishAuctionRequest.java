@@ -13,5 +13,7 @@ public record PublishAuctionRequest(
         @NotNull @Positive(message = "buyNowPrice must be positive") Double buyNowPrice,
         // null = open immediately
         Instant startAt,
-        @NotNull @Positive(message = "antiSnipeSeconds must be positive") Integer antiSnipeSeconds
+        @NotNull @Positive(message = "antiSnipeSeconds must be positive") Integer antiSnipeSeconds,
+        // hard end deadline — required
+        @NotNull(message = "endAt is required") Instant endAt
 ) {}

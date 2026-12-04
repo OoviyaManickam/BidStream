@@ -47,14 +47,21 @@ public class AuctionService {
     public AuctionView publish(PublishAuctionRequest req, String publisher) {
         Instant now = Instant.now();
         boolean openNow = req.startAt() == null || !req.startAt().isAfter(now);
+        Instant effectiveStart = openNow ? now : req.startAt();
+        if (req.endAt() == null || !req.endAt().isAfter(effectiveStart)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "endAt must be after the auction start time");
+        }
         Auction a = Auction.builder()
                 .campaignName(req.campaignName())
+                .ownerName(publisher)
                 .status(openNow ? "OPEN" : "SCHEDULED")
                 .startTime(openNow ? now : req.startAt())
                 .startingPrice(req.startingPrice())
                 .minIncrement(req.minIncrement())
                 .buyNowPrice(req.buyNowPrice())
                 .antiSnipeSeconds(req.antiSnipeSeconds())
+                .endTime(req.endAt())
                 .currentHighAmount(0.0)
                 .eventSeq(0L)
                 .build();
@@ -89,6 +96,9 @@ public class AuctionService {
         lock.lock();
         try {
             Auction a = require(auctionId);
+            if (a.getOwnerName() != null && a.getOwnerName().equals(bidder)) {
+                return new BidOutcome(false, "You can't bid on your own auction.", false, a);
+            }
             if (!"OPEN".equals(a.getStatus())) {
                 return new BidOutcome(false, "Auction is not open for bidding", false, a);
             }
@@ -111,7 +121,9 @@ public class AuctionService {
                 appendAndPublish(a, "BUYNOW", bidder, accepted, bidder + " hit the buy-now price — instant win!", null, null);
                 closeNow(a, bidder);
             } else {
-                a.setSettleDeadline(Instant.now().plusSeconds(a.getAntiSnipeSeconds()));
+                Instant softClose = Instant.now().plusSeconds(a.getAntiSnipeSeconds());
+                a.setSettleDeadline(a.getEndTime() != null && softClose.isAfter(a.getEndTime())
+                        ? a.getEndTime() : softClose);
             }
             auctionRepository.save(a);
             writeCache(a);
@@ -129,6 +141,9 @@ public class AuctionService {
         lock.lock();
         try {
             Auction a = require(auctionId);
+            if (a.getOwnerName() != null && a.getOwnerName().equals(bidder)) {
+                return new BidOutcome(false, "You can't retract on your own auction.", false, a);
+            }
             if (!"OPEN".equals(a.getStatus())) {
                 return new BidOutcome(false, "Auction is not open", false, a);
             }
@@ -155,7 +170,9 @@ public class AuctionService {
             }
         }
         for (Auction a : auctionRepository.findByStatus("OPEN")) {
-            if (a.getSettleDeadline() != null && !now.isBefore(a.getSettleDeadline())) {
+            boolean settleReached = a.getSettleDeadline() != null && !now.isBefore(a.getSettleDeadline());
+            boolean endReached = a.getEndTime() != null && !now.isBefore(a.getEndTime());
+            if (settleReached || endReached) {
                 closeNow(a, a.getCurrentHighBidder());
                 auctionRepository.save(a);
                 writeCache(a);
@@ -208,10 +225,16 @@ public class AuctionService {
         Long secondsUntilStart = null, secondsLeft = null;
         if ("SCHEDULED".equals(a.getStatus())) {
             secondsUntilStart = Math.max(0, a.getStartTime().getEpochSecond() - now.getEpochSecond());
-        } else if ("OPEN".equals(a.getStatus()) && a.getSettleDeadline() != null) {
-            secondsLeft = Math.max(0, a.getSettleDeadline().getEpochSecond() - now.getEpochSecond());
+        } else if ("OPEN".equals(a.getStatus())) {
+            Instant effectiveClose = a.getSettleDeadline() != null
+                    ? (a.getEndTime() != null && a.getEndTime().isBefore(a.getSettleDeadline())
+                        ? a.getEndTime() : a.getSettleDeadline())
+                    : a.getEndTime();
+            if (effectiveClose != null) {
+                secondsLeft = Math.max(0, effectiveClose.getEpochSecond() - now.getEpochSecond());
+            }
         }
-        return new AuctionView(a.getId(), a.getCampaignName(), a.getStatus(),
+        return new AuctionView(a.getId(), a.getCampaignName(), a.getOwnerName(), a.getStatus(),
                 a.getStartingPrice(), a.getMinIncrement(), a.getBuyNowPrice(),
                 a.getCurrentHighAmount(), a.getCurrentHighBidder(), minNextBid(a),
                 secondsUntilStart, secondsLeft, a.getWinnerName());
