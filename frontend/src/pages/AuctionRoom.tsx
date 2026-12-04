@@ -5,11 +5,11 @@ import { useAuth } from '../store/auth'
 import { Panel } from '../components/Panel'
 import { Button } from '../components/Button'
 import { AuctionStatusPill } from '../components/AuctionStatusPill'
-import { money } from '../lib/format'
+import { money, duration } from '../lib/format'
 
 function statusLine(a: LiveAuction): string {
-  if (a.status === 'SCHEDULED') return `Opens in ${a.secondsUntilStart ?? 0}s`
-  if (a.status === 'OPEN') return a.secondsLeft == null ? 'Open · waiting for first bid' : `Closing in ${a.secondsLeft}s if no higher bid`
+  if (a.status === 'SCHEDULED') return `Opens in ${duration(a.secondsUntilStart ?? 0)}`
+  if (a.status === 'OPEN') return a.secondsLeft == null ? 'Open · waiting for first bid' : `Closing in ${duration(a.secondsLeft)} if no higher bid`
   return 'Auction closed'
 }
 

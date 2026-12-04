@@ -7,11 +7,11 @@ import { Field } from '../components/Field'
 import { AuctionStatusPill } from '../components/AuctionStatusPill'
 import { StatusPill } from '../components/StatusPill'
 import { EmptyState } from '../components/EmptyState'
-import { money } from '../lib/format'
+import { money, duration } from '../lib/format'
 
 function timing(a: LiveAuction): string {
-  if (a.status === 'SCHEDULED') return `opens in ${a.secondsUntilStart ?? 0}s`
-  if (a.status === 'OPEN') return a.secondsLeft == null ? 'waiting for first bid' : `closes in ${a.secondsLeft}s`
+  if (a.status === 'SCHEDULED') return `opens in ${duration(a.secondsUntilStart ?? 0)}`
+  if (a.status === 'OPEN') return a.secondsLeft == null ? 'waiting for first bid' : `closes in ${duration(a.secondsLeft)}`
   return a.winnerName ? `won by ${a.winnerName}` : 'closed — no winner'
 }
 
