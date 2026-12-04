@@ -1,16 +1,16 @@
-# BidStream – Fault-Tolerant Real-Time Ad-Bidding Engine
+# BidStream – Live Auction Platform
 
 > **BITS Pilani – Work Integrated Learning Programme**  
 > Scalable Services Assignment 2  
-> Domain: Programmatic Advertising / Real-Time Bidding (RTB)
+> Domain: Live English-Auction for Digital Ad Campaigns
 
 ---
 
 ## Core Microservices Principle
 
-**Independent Scalability and Fault Isolation**
+**Single Responsibility + Event Fan-out with Independent Fault Isolation**
 
-Each business capability is independently deployable, independently scalable, owns its own data, and can tolerate failures in dependent services without bringing down the application. This is demonstrated through separate databases per service, Resilience4j circuit breaking on the Auction→Budget path, and Kubernetes replica management allowing the Auction Service to scale independently of all other services.
+Each service owns exactly one business capability and one database. No service reads another service's database directly. The `live-auction-service` is the single source of truth for auction state — it publishes one Kafka event per state change and has no knowledge of downstream consumers. Two independent consumer groups (`la-feed-group`, `la-notification-group`) consume the same topic for completely different purposes — adding a third consumer requires zero changes to the auction service. Failures are isolated per service: if `live-auction-service` is down, the circuit breaker in `bidding-service` returns a fast 503 instead of hanging, and the remaining services stay healthy.
 
 ---
 
@@ -18,58 +18,68 @@ Each business capability is independently deployable, independently scalable, ow
 
 ```mermaid
 graph TB
-    C([Client / Browser]) -->|HTTP| GW
+    C([Browser / React UI]) -->|HTTP| GW
 
-    subgraph "API Gateway :8080 — Spring Cloud Gateway"
-        GW["Route Table\n/api/bid-requests/** → 8001\n/api/auctions/**      → 8002\n/api/budgets/**       → 8003\n/api/impressions/**   → 8004"]
+    subgraph "API Gateway :8080 — Spring Cloud Gateway + Redis Rate Limiter"
+        GW["Route Table\n/api/auth/**          → 8085\n/api/live-auctions/** → 8086\n/api/bids/**          → 8087  ← token-bucket rate limiter\n/api/feed/**          → 8088\n/api/notifications/** → 8089"]
     end
 
-    GW -->|"/api/bid-requests/**"| BRS
-    GW -->|"/api/auctions/**"| AS
-    GW -->|"/api/budgets/**"| BPS
-    GW -->|"/api/impressions/**"| IS
+    GW -->|"/api/auth/**"| AUTH
+    GW -->|"/api/live-auctions/**"| AUC
+    GW -->|"/api/bids/**"| BID
+    GW -->|"/api/feed/**"| FEED
+    GW -->|"/api/notifications/**"| NOTIF
 
-    subgraph "Bid Request Service :8001 — 2 replicas"
-        BRS["Spring Boot REST\nOwns: bid_request_db"]
+    subgraph "auth-service :8085 — 2 replicas"
+        AUTH["JWT issue (HS384)\nBCrypt passwords\nOwns: la_auth_db"]
     end
 
-    subgraph "Auction Service :8002 — 3 replicas"
-        AS["Spring Boot REST\nResilienc4j Circuit Breaker\nKafka Producer\ngRPC Client\nOwns: auction_db"]
+    subgraph "live-auction-service :8086 + gRPC :9091 — 2 replicas"
+        AUC["Publish auctions\n@Version optimistic locking\nRedis cache\nKafka producer\nOwns: la_auction_db"]
     end
 
-    subgraph "Budget Pacing Service :8003 HTTP · :9090 gRPC — 2 replicas"
-        BPS["Spring Boot REST + gRPC Server\nRedis Cache\nOwns: budget_db"]
+    subgraph "bidding-service :8087 — 2 replicas"
+        BID["Validate bids\ngRPC client → auction\nResilienc4j Circuit Breaker\nAudit log\nOwns: la_bids_db"]
     end
 
-    subgraph "Impression Service :8004 — 2 replicas"
-        IS["Spring Boot\nKafka Consumer\nOwns: impression_db"]
+    subgraph "feed-service :8088 — 2 replicas"
+        FEED["Kafka consumer\nla-feed-group\nLive event feed\nBid history per user\nOwns: la_feed_db"]
     end
 
-    BRS -->|"REST POST /api/auctions\nSynchronous — caller needs immediate result"| AS
-    AS -->|"gRPC CheckEligibility + DeductBudget\nSynchronous + Circuit Breaker\nProtobuf over HTTP/2 — faster than REST"| BPS
-    AS -->|"Kafka bidstream.impression-won\nAsynchronous — fire and forget\ndoes not block auction response"| K
+    subgraph "notification-service :8089 — 2 replicas"
+        NOTIF["Kafka consumer\nla-notification-group\nOUTBID / WON alerts\nIdempotent dedup\nOwns: la_notifications_db"]
+    end
 
-    K -->|"consume async"| IS
+    BID -->|"gRPC ApplyBid / Retract\n+ Resilience4j circuit breaker\n+ deadline 3s"| AUC
+    AUC -->|"Kafka la.auction-events\nfire-and-forget, keyed by auctionId"| K
 
-    BRS <--> DB1[(bid-request-db\nPostgreSQL)]
-    AS <--> DB2[(auction-db\nPostgreSQL)]
-    BPS <--> DB3[(budget-db\nPostgreSQL)]
-    BPS <--> R[(Redis Cache)]
-    IS <--> DB4[(impression-db\nPostgreSQL)]
+    K -->|"consumer group la-feed-group"| FEED
+    K -->|"consumer group la-notification-group"| NOTIF
 
-    K[Apache Kafka\nbidstream.impression-won]
+    AUC <-->|"read-through cache\nkey la:auction:*"| R[(Redis)]
+    GW <-->|"token bucket\nper user/IP"| R
+
+    AUTH <--> DB1[(la_auth_db\nPostgreSQL)]
+    AUC <--> DB2[(la_auction_db\nPostgreSQL)]
+    BID <--> DB3[(la_bids_db\nPostgreSQL)]
+    FEED <--> DB4[(la_feed_db\nPostgreSQL)]
+    NOTIF <--> DB5[(la_notifications_db\nPostgreSQL)]
+
+    K[Apache Kafka\nla.auction-events]
 ```
 
 ---
 
 ## Service Table
 
-| # | Service | Responsibility | Tech Stack | Own Data Store | Key Endpoints |
-|---|---------|---------------|-----------|----------------|---------------|
-| 1 | **Bid Request Service** | Accept, validate, and route incoming ad bid requests to the auction engine | Spring Boot 3, JPA | PostgreSQL (`bid_request_db`) | `POST /api/bid-requests`, `GET /api/bid-requests/{id}`, `GET /health` |
-| 2 | **Auction Service** | Evaluate campaigns, check budget eligibility, select the highest eligible bid | Spring Boot 3, JPA, Resilience4j, Kafka | PostgreSQL (`auction_db`) | `POST /api/auctions`, `GET /api/auctions/{id}`, `GET /health` |
-| 3 | **Budget Pacing Service** | Track campaign daily budgets, determine eligibility, deduct on win | Spring Boot 3, JPA, Redis | PostgreSQL (`budget_db`) + Redis | `GET /api/budgets/{id}/eligibility`, `POST /api/budgets/{id}/deduct`, `GET /health` |
-| 4 | **Impression Service** | Consume won-impression Kafka events, persist impression logs, serve queries | Spring Boot 3, JPA, Kafka | PostgreSQL (`impression_db`) | `GET /api/impressions`, `GET /api/impressions/campaign/{id}`, `GET /health` |
+| # | Service | Port | Responsibility | Own Data Store |
+|---|---------|------|---------------|----------------|
+| 1 | **auth-service** | 8085 | Register/login, issue HS384 JWT tokens, BCrypt passwords | PostgreSQL `la_auth_db` |
+| 2 | **live-auction-service** | 8086 REST + 9091 gRPC | Publish auctions, apply bids (optimistic locking), lifecycle scheduler, Redis cache, Kafka producer | PostgreSQL `la_auction_db` + Redis |
+| 3 | **bidding-service** | 8087 | Validate bids, call auction via gRPC + circuit breaker, persist audit log | PostgreSQL `la_bids_db` |
+| 4 | **feed-service** | 8088 | Kafka consumer (`la-feed-group`), live event feed per auction, bid history per user | PostgreSQL `la_feed_db` |
+| 5 | **notification-service** | 8089 | Kafka consumer (`la-notification-group`), OUTBID/WON/BID_ACCEPTED alerts per user, idempotent dedup | PostgreSQL `la_notifications_db` |
+| – | **api-gateway** | 8080 | Route all traffic, Redis token-bucket rate limiter on `/api/bids` (5 req/s, burst 10) | – |
 
 ---
 
@@ -77,9 +87,14 @@ graph TB
 
 | From → To | Style | Sync/Async | Why | On Failure |
 |-----------|-------|-----------|-----|------------|
-| Bid Request → Auction | REST POST | **Synchronous** | Client is waiting for the auction result — the response cannot be returned until the auction completes | Auction returns error; bid request stays PENDING |
-| Auction → Budget Pacing | **gRPC** (Protobuf/HTTP2) | **Synchronous + Circuit Breaker** | Auction must know budget eligibility *before* selecting a winner. gRPC replaces REST here for lower latency and binary serialization on this high-frequency internal call | Circuit breaker opens; fallback returns `eligible=false, DEGRADED`; auction returns NO_BID |
-| Auction → Impression (via Kafka) | Kafka Event | **Asynchronous** | Logging a won impression does not need to delay the auction response; services stay decoupled and independently scalable | Impression event stays in Kafka; consumer retries; no impact on auction response |
+| Browser → API Gateway | REST / HTTP | Synchronous | Standard web; single entry point | Gateway returns error |
+| Gateway → Each service | REST / HTTP | Synchronous | Thin routing; no business logic in gateway | Gateway returns upstream error |
+| bidding-service → live-auction-service | **gRPC** (Protobuf/HTTP2) + Resilience4j | **Synchronous + Circuit Breaker + deadline 3s** | Bid apply is latency-critical and needs a typed contract; binary serialization; deadline prevents thread starvation | Circuit opens after 5 failures → 503 DEGRADED; auto-recovers |
+| live-auction-service → Kafka | Kafka publish `la.auction-events` | **Asynchronous** | Auction doesn't need to wait for feed/notification; decoupled fan-out | Event queued in Kafka; consumers retry; no auction delay |
+| feed-service ← Kafka | Kafka consume `la-feed-group` | **Asynchronous, manual ack** | At-least-once delivery; idempotent via event ID unique constraint | Message redelivered; duplicate silently skipped |
+| notification-service ← Kafka | Kafka consume `la-notification-group` | **Asynchronous, manual ack** | Same topic, independent consumer group; zero changes to auction service | Message redelivered; duplicate skipped via `source_event_id` |
+| live-auction-service ↔ Redis | Cache GET/SET | Synchronous | Low-latency auction listing reads; short TTL, invalidated on state change | Cache miss → DB fallback |
+| Gateway ↔ Redis | Rate limiter token bucket | Synchronous | Prevents bid spam per user at the edge without touching service code | Rate limit enforced; excess requests get HTTP 429 |
 
 ---
 
@@ -87,167 +102,111 @@ graph TB
 
 | Component | Tool | Role |
 |-----------|------|------|
-| **API Gateway** | Spring Cloud Gateway | Single entry point; routes by path prefix; hides internal topology |
-| **Message Queue** | Apache Kafka (`bidstream.impression-won`) | Decouples Auction Service from Impression Service; enables async, durable event delivery |
-| **Circuit Breaker** | Resilience4j (in Auction Service) | Protects auction from Budget Service outage; trips after 5/10 failures, recovers after 30s |
-| **Service Registry** | Kubernetes DNS | Services discovered by name (`budget-pacing-service:9090`) — no IPs hardcoded |
-| **gRPC** | Protobuf + HTTP/2 (net.devh starter) | Low-latency binary RPC for Auction→Budget internal calls; replaces REST on this hot path |
-
----
-
-## Quick Start — Docker Compose
-
-```bash
-# 1. Copy env file
-cp .env.example .env
-
-# 2. Start everything (builds images, starts infra, waits for health checks)
-docker compose up --build
-
-# 3. Test the full flow
-curl -X POST http://localhost:8080/api/bid-requests \
-  -H "Content-Type: application/json" \
-  -d '{
-    "requestId": "req-1001",
-    "publisherId": "publisher-1",
-    "adSlotId": "slot-1",
-    "country": "IN",
-    "device": "mobile",
-    "category": "sports"
-  }'
-```
+| **API Gateway** | Spring Cloud Gateway (reactive WebFlux) | Single entry point; routes 5 path prefixes; Redis token-bucket rate limiter on `/api/bids` (5 req/s, burst 10); JWT not re-verified here — each service validates independently |
+| **Service Discovery** | Kubernetes DNS | Services address each other by name (`live-auction-service:9091`, `auth-service:8085`); no hardcoded IPs; K8s automatically updates endpoints when pods restart |
+| **Message Queue** | Apache Kafka topic `la.auction-events` | Decouples live-auction-service from feed and notification services; two independent consumer groups fan-out from one topic; manual ack + idempotent dedup ensures at-least-once with no duplicates |
+| **Circuit Breaker** | Resilience4j (in bidding-service) | Wraps gRPC call to live-auction-service; trips after 5 failures, returns fast 503 DEGRADED fallback; auto-recovers after half-open probe succeeds; prevents cascading failure |
 
 ---
 
 ## Kubernetes Deployment
 
 ```bash
-# 1. Build and push images to Docker Hub
-export DOCKER_USERNAME=yourdockerhubusername
-docker compose build
-docker compose push
+# 1. Create the namespace and secret (secret is NOT in git)
+kubectl apply -f k8s/namespace.yaml
+kubectl create secret generic bidstream-secret \
+  --from-literal=DB_PASSWORD=yourpassword \
+  --from-literal=JWT_SECRET=your256bitsecret \
+  -n bidstream
 
-# Update k8s manifests with your image prefix, then:
-
-# 2. Deploy
+# 2. Deploy everything
 make k8s-deploy
 
-# 3. Verify
+# 3. Verify all pods are Running
 kubectl get pods -n bidstream
-kubectl get svc -n bidstream
 
-# 4. Access (via LoadBalancer or port-forward)
+# 4. Access via port-forward (if LoadBalancer not resolving)
 kubectl port-forward svc/api-gateway 8080:8080 -n bidstream
+
+# 5. Open the UI
+open http://localhost:5173   # Vite dev server proxies /api → 8080
 ```
 
 ---
 
 ## Circuit Breaker Failure Demo
 
-**Configured thresholds (auction-service application.yml):**
-- `slidingWindowSize`: 10 calls
-- `failureRateThreshold`: 50% (5 failures out of 10)
-- `waitDurationInOpenState`: 30s
-- `permittedNumberOfCallsInHalfOpenState`: 3
+**How it works:** `bidding-service` wraps its gRPC call to `live-auction-service` in a Resilience4j circuit breaker. After 5 consecutive failures the circuit opens and the fallback immediately returns HTTP 503 — no hanging threads. The circuit auto-recovers once `live-auction-service` comes back.
 
 ```bash
-# Step 1: Verify system is healthy
-curl http://localhost:8080/api/budgets/campaign-101/eligibility
-
-# Step 2: Send a successful bid
-curl -X POST http://localhost:8080/api/bid-requests \
+# Step 1: Confirm healthy bid
+curl -X POST http://localhost:8080/api/bids/1 \
+  -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
-  -d '{"requestId":"demo-1","publisherId":"pub-1","adSlotId":"s1","country":"IN","device":"mobile","category":"sports"}'
+  -d '{"amount": 150}'
+# → {"accepted": true, ...}
 
-# Step 3: Stop Budget Pacing Service
-docker compose stop budget-pacing-service
+# Step 2: Kill live-auction-service
+kubectl scale deployment live-auction-service --replicas=0 -n bidstream
 
-# Step 4: Send 10+ requests to trigger circuit breaker
-for i in {1..12}; do
-  curl -s -X POST http://localhost:8080/api/bid-requests \
-    -H "Content-Type: application/json" \
-    -d "{\"requestId\":\"cb-test-$i\",\"publisherId\":\"p1\",\"adSlotId\":\"s1\",\"country\":\"IN\",\"device\":\"mobile\",\"category\":\"sports\"}"
-  echo ""
-done
+# Step 3: Try to bid again — circuit breaks fast (not a 30s hang)
+curl -X POST http://localhost:8080/api/bids/1 \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"amount": 160}'
+# → HTTP 503 {"message": "bidding temporarily unavailable"}
 
-# Step 5: Check circuit breaker state (OPEN)
-curl http://localhost:8002/actuator/health | python3 -m json.tool
-
-# Step 6: Restart budget service → circuit moves HALF_OPEN → CLOSED
-docker compose start budget-pacing-service
-# Wait 30s, then send requests — circuit closes automatically
+# Step 4: Restore live-auction-service
+kubectl scale deployment live-auction-service --replicas=2 -n bidstream
+# After ~10s the circuit moves HALF_OPEN → CLOSED automatically
 ```
 
 **Expected fallback response when circuit is OPEN:**
 ```json
-{ "status": "NO_BID", "message": "No eligible campaigns found" }
+{ "status": "DEGRADED", "message": "bidding temporarily unavailable" }
 ```
-*(all campaigns return eligible=false from the fallback)*
 
 ---
 
 ## Kubernetes Self-Healing Demo
 
-The Auction Service is configured with 3 replicas. When a pod is deleted, the ReplicaSet controller detects the actual replica count (2) is below desired (3) and immediately schedules a new pod.
+`live-auction-service` runs with 2 replicas. When a pod is deleted, the Deployment controller detects actual < desired and immediately schedules a replacement. K8s DNS keeps routing to the surviving pod the whole time.
 
 ```bash
-# Terminal 1: Watch pods
+# Terminal 1 — watch pods live
 kubectl get pods -n bidstream -w
 
-# Terminal 2: Delete an auction pod
-kubectl delete pod $(kubectl get pods -n bidstream -l app=auction-service -o jsonpath='{.items[0].metadata.name}') -n bidstream
+# Terminal 2 — delete a running pod
+kubectl delete pod \
+  $(kubectl get pods -n bidstream -l app=live-auction-service \
+    -o jsonpath='{.items[0].metadata.name}') \
+  -n bidstream
 
 # Observe in Terminal 1:
-# auction-service-xxx   Running → Terminating
-# auction-service-yyy   Pending → ContainerCreating → Running
+# live-auction-service-xxx   Running → Terminating
+# live-auction-service-yyy   Pending → ContainerCreating → Running
 ```
 
-The Deployment's ReplicaSet continuously reconciles actual state with desired state. Because readiness probes gate traffic, requests are never routed to the new pod until it passes the readiness check at `/health`.
-
----
-
-## API Examples
-
-```bash
-# Submit bid request (via gateway)
-curl -X POST http://localhost:8080/api/bid-requests \
-  -H "Content-Type: application/json" \
-  -d '{"requestId":"req-2001","publisherId":"pub-2","adSlotId":"slot-5","country":"IN","device":"mobile","category":"technology"}'
-
-# Check campaign budget eligibility
-curl http://localhost:8080/api/budgets/campaign-104/eligibility
-
-# View all logged impressions
-curl http://localhost:8080/api/impressions
-
-# Check circuit breaker health
-curl http://localhost:8002/actuator/health
-
-# View API docs (Swagger UI)
-open http://localhost:8001/swagger-ui.html
-open http://localhost:8002/swagger-ui.html
-open http://localhost:8003/swagger-ui.html
-open http://localhost:8004/swagger-ui.html
-```
+Readiness probes on `/api/live-auctions/health` gate traffic — the new pod receives requests only after it passes the check.
 
 ---
 
 ## Architecture Decisions
 
-### ADR-1: gRPC for Auction → Budget (replaces REST)
-**Decision:** Use gRPC (Protobuf over HTTP/2) for the Auction Service to call Budget Pacing Service.  
-**Rationale:** This is a high-frequency, latency-sensitive internal call — every auction checks eligibility before selecting a winner. gRPC gives binary serialization (smaller payload than JSON), HTTP/2 multiplexing, and strongly-typed contracts via `.proto`. The circuit breaker wraps the gRPC stub exactly as it did REST.  
-**Trade-off:** Requires proto compilation at build time (`protobuf-maven-plugin`). External callers (via API Gateway) still use REST — gRPC is only on the internal Auction→Budget path.
+### ADR-1: gRPC for bidding-service → live-auction-service
+**Decision:** Use gRPC (Protobuf/HTTP2) for the bid-apply call from `bidding-service` to `live-auction-service`.  
+**Rationale:** Bid apply is on the latency-critical path — every bid must round-trip to the auction engine synchronously. gRPC gives binary serialization (smaller payload than JSON), HTTP/2 multiplexing, and strongly-typed contracts via `.proto`. A gRPC deadline replaces an arbitrary timeout, preventing thread starvation. The circuit breaker wraps the gRPC stub directly.  
+**Trade-off:** Requires proto compilation at build time (`protobuf-maven-plugin`). External callers via the gateway still use REST.
 
-### ADR-2: Kafka for Auction → Impression Logging
-**Decision:** Use Kafka for impression logging after a won auction.  
-**Rationale:** The winning bid result can be returned to the client immediately; logging can happen in the background. Kafka durability means no impressions are lost even if Impression Service is temporarily down.  
-**Trade-off:** Eventual consistency — the impression database will lag slightly behind real-time auctions.
+### ADR-2: Kafka fan-out for feed and notifications
+**Decision:** Use a single Kafka topic (`la.auction-events`) with two independent consumer groups for feed and notifications.  
+**Rationale:** `live-auction-service` does not need to know about either consumer. Adding `notification-service` required zero changes to the auction service — only a new consumer group. Manual acknowledgement + `source_event_id` unique constraint provides at-least-once delivery with idempotent dedup on both consumers.  
+**Trade-off:** Eventual consistency — the feed and notification databases lag slightly behind real-time auction state.
 
-### ADR-3: Separate PostgreSQL instance per service
-**Decision:** Each service owns an isolated PostgreSQL database (not a shared schema).  
-**Rationale:** Eliminates cross-service DB coupling; each service can evolve its schema independently; failure of one DB does not cascade. This is the core database-per-service microservices principle.  
-**Trade-off:** More infrastructure to manage; handled by Docker Compose (local) and StatefulSets (Kubernetes).
+### ADR-3: `@Version` optimistic locking on Auction entity
+**Decision:** Use JPA `@Version` on `Auction` instead of a database row lock.  
+**Rationale:** When two bids arrive at the same millisecond the first commit wins and the second gets an `ObjectOptimisticLockingFailureException`, which is retried or rejected cleanly. A pessimistic lock would serialize all bids through a single DB lock and hurt throughput under load.  
+**Trade-off:** Requires retry logic on optimistic lock failures.
 
 ---
 
@@ -255,11 +214,11 @@ open http://localhost:8004/swagger-ui.html
 
 | Aspect | Without Docker | With Docker |
 |--------|---------------|-------------|
-| **Setup** | Install Java 17, PostgreSQL ×4, Redis, Kafka, Zookeeper manually on each machine | Environment packaged in image; `docker compose up --build` |
-| **Dependencies** | Version conflicts between services; "works on my machine" | Each service isolated in its own container |
-| **Start order** | Manually start Zookeeper → Kafka → Redis → 4 Postgres → 5 services in correct order | `depends_on` with health checks handles ordering automatically |
-| **Consistency** | Dev and prod environments diverge over time | Identical image runs in Compose and Kubernetes |
-| **Steps & time** | ~25 manual steps, ~40 minutes | 1 command, ~5 minutes (first build) |
+| **Setup** | Install Java 17, PostgreSQL ×5, Redis, Kafka, Zookeeper manually on each machine | Environment packaged in image; `docker compose up --build` |
+| **Dependencies** | Version conflicts; "works on my machine" | Each service isolated in its own container with pinned `eclipse-temurin:17` |
+| **Start order** | Manually start Zookeeper → Kafka → Redis → 5 Postgres → 6 services in correct order | `depends_on` + health checks handle ordering automatically |
+| **Consistency** | Dev and prod environments diverge | Identical image runs in Compose and Kubernetes |
+| **Steps & time** | ~30 manual steps, ~45 minutes | 1 command, ~5 minutes (first build) |
 
 ---
 
@@ -268,26 +227,30 @@ open http://localhost:8004/swagger-ui.html
 ```
 BidStream/
 ├── services/
-│   ├── bid-request-service/     # Spring Boot, port 8001
-│   ├── auction-service/         # Spring Boot + Resilience4j, port 8002
-│   ├── budget-pacing-service/   # Spring Boot + Redis, port 8003
-│   ├── impression-service/      # Spring Boot + Kafka consumer, port 8004
-│   └── api-gateway/             # Spring Cloud Gateway, port 8080
-├── k8s/                         # Kubernetes manifests
+│   ├── auth-service/            # Spring Boot, JWT, port 8085
+│   ├── live-auction-service/    # Spring Boot + gRPC server + Kafka + Redis, port 8086
+│   ├── bidding-service/         # Spring Boot + gRPC client + Resilience4j, port 8087
+│   ├── feed-service/            # Spring Boot + Kafka consumer, port 8088
+│   ├── notification-service/    # Spring Boot + Kafka consumer, port 8089
+│   └── api-gateway/             # Spring Cloud Gateway + Redis rate limiter, port 8080
+├── frontend/                    # React 18 + Vite + TypeScript + Zustand
+│   └── src/
+│       ├── components/          # SidebarNav (notification bell), AuctionRoom, etc.
+│       └── lib/liveClient.ts    # API client for all 5 services via gateway
+├── k8s/
 │   ├── namespace.yaml
-│   ├── configmap.yaml
-│   ├── secret.yaml
-│   ├── {service}/deployment.yaml + service.yaml
-│   ├── postgres/                # StatefulSets for 4 DBs
+│   ├── configmap.yaml           # All env vars (no secrets)
+│   ├── secret.yaml              # gitignored — create via kubectl
+│   ├── auth-service/
+│   ├── live-auction-service/
+│   ├── bidding-service/
+│   ├── feed-service/
+│   ├── notification-service/
+│   ├── api-gateway/
+│   ├── postgres/                # StatefulSets for 5 isolated DBs
 │   ├── redis/
 │   └── kafka/
-├── docs/
-│   ├── architecture.md
-│   ├── api.md
-│   └── failure-demonstration.md
-├── scripts/
-│   └── demo-circuit-breaker.sh
 ├── docker-compose.yml
-├── .env.example
-└── Makefile
+├── Makefile                     # docker-build-la, push-la, k8s-deploy targets
+└── .env.example
 ```
