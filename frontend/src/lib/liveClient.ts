@@ -3,6 +3,7 @@ import { useAuth } from '../store/auth'
 export interface LiveAuction {
   id: number
   campaignName: string
+  ownerName: string | null
   status: 'SCHEDULED' | 'OPEN' | 'CLOSED'
   startingPrice: number
   minIncrement: number
@@ -59,6 +60,7 @@ export interface PublishAuctionInput {
   buyNowPrice: number
   antiSnipeSeconds: number
   startAt: string | null // ISO instant, or null = open now
+  endAt: string // ISO instant — required hard end deadline
 }
 
 // All calls go through the API Gateway (Vite proxies /api -> :8080).

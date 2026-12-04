@@ -17,7 +17,7 @@ function timing(a: LiveAuction): string {
 
 function AuctionCard({ a, onEnter }: { a: LiveAuction; onEnter: (id: number) => void }) {
   return (
-    <Panel title={a.campaignName} note={timing(a)}>
+    <Panel title={a.campaignName} note={`by ${a.ownerName ?? 'unknown'} · ${timing(a)}`}>
       <div className="mb-3 flex items-center gap-2">
         <AuctionStatusPill status={a.status} />
         {a.status === 'CLOSED' && a.winnerName && <StatusPill status="WON" />}
@@ -45,13 +45,14 @@ function AuctionCard({ a, onEnter }: { a: LiveAuction; onEnter: (id: number) => 
   )
 }
 
-const EMPTY_FORM = { campaignName: '', startingPrice: '50', minIncrement: '5', buyNowPrice: '200', antiSnipeSeconds: '30', startInSeconds: '0' }
+const EMPTY_FORM = { campaignName: '', startingPrice: '50', minIncrement: '5', buyNowPrice: '200', antiSnipeSeconds: '30', startAt: '', endAt: '' }
 
 export default function LiveAuctions() {
   const [auctions, setAuctions] = useState<LiveAuction[]>([])
   const [error, setError] = useState<string | null>(null)
   const [showPublish, setShowPublish] = useState(false)
   const [form, setForm] = useState({ ...EMPTY_FORM })
+  const [startNow, setStartNow] = useState(true)
   const [publishing, setPublishing] = useState(false)
   const [publishError, setPublishError] = useState<string | null>(null)
   const navigate = useNavigate()
@@ -73,18 +74,25 @@ export default function LiveAuctions() {
   async function submitPublish() {
     setPublishError(null)
     if (!form.campaignName.trim()) { setPublishError('Campaign name is required'); return }
+    if (!form.endAt) { setPublishError('End date & time is required'); return }
+    const startAt = startNow ? null : (form.startAt ? new Date(form.startAt).toISOString() : null)
+    if (!startNow && !form.startAt) { setPublishError('Pick a start date & time, or choose "Start now"'); return }
+    const endAtIso = new Date(form.endAt).toISOString()
+    const effectiveStartMs = startAt ? new Date(startAt).getTime() : Date.now()
+    if (new Date(endAtIso).getTime() <= effectiveStartMs) { setPublishError('End must be after the start time'); return }
     setPublishing(true)
     try {
-      const startIn = Number(form.startInSeconds) || 0
       await publishAuction({
         campaignName: form.campaignName.trim(),
         startingPrice: Number(form.startingPrice),
         minIncrement: Number(form.minIncrement),
         buyNowPrice: Number(form.buyNowPrice),
         antiSnipeSeconds: Number(form.antiSnipeSeconds),
-        startAt: startIn > 0 ? new Date(Date.now() + startIn * 1000).toISOString() : null,
+        startAt,
+        endAt: endAtIso,
       })
       setForm({ ...EMPTY_FORM })
+      setStartNow(true)
       setShowPublish(false)
       setAuctions(await listAuctions())
     } catch (e) {
@@ -130,7 +138,32 @@ export default function LiveAuctions() {
               <Field label="Min raise ($)" value={form.minIncrement} onChange={(v) => set('minIncrement', v)} />
               <Field label="Buy-now ($)" value={form.buyNowPrice} onChange={(v) => set('buyNowPrice', v)} />
               <Field label="Soft-close (s)" value={form.antiSnipeSeconds} onChange={(v) => set('antiSnipeSeconds', v)} />
-              <Field label="Start in (s, 0=now)" value={form.startInSeconds} onChange={(v) => set('startInSeconds', v)} />
+            </div>
+            <div className="mt-3 space-y-3">
+              <label className="flex items-center gap-2 text-[13px]">
+                <input type="checkbox" checked={startNow} onChange={(e) => setStartNow(e.target.checked)} />
+                <span>Start now</span>
+              </label>
+              {!startNow && (
+                <label className="block">
+                  <span className="mb-1.5 block text-[11px] uppercase tracking-wide text-muted">Starts at</span>
+                  <input
+                    type="datetime-local"
+                    className="w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text outline-none focus:border-accent"
+                    value={form.startAt}
+                    onChange={(e) => set('startAt', e.target.value)}
+                  />
+                </label>
+              )}
+              <label className="block">
+                <span className="mb-1.5 block text-[11px] uppercase tracking-wide text-muted">Ends at (required)</span>
+                <input
+                  type="datetime-local"
+                  className="w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text outline-none focus:border-accent"
+                  value={form.endAt}
+                  onChange={(e) => set('endAt', e.target.value)}
+                />
+              </label>
             </div>
             {publishError && <p className="mt-3 text-[12px] text-danger">{publishError}</p>}
             <div className="mt-4"><Button onClick={submitPublish} disabled={publishing}>{publishing ? 'Publishing…' : 'Publish'}</Button></div>
